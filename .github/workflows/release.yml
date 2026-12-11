@@ -82,4 +82,10 @@ jobs:
       - name: sign
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "ghcr.io/${GITHUB_REPOSITORY}@${DIGEST}"
+        # The public transparency log sometimes answers 500; retry before failing.
+        run: |
+          for i in 1 2 3 4; do
+            cosign sign --yes "ghcr.io/${GITHUB_REPOSITORY}@${DIGEST}" && exit 0
+            echo "signing failed (attempt $i); retrying"; sleep $((i * 30))
+          done
+          exit 1

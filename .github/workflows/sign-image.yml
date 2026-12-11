@@ -1,0 +1,38 @@
+name: Sign image
+
+# Signs an already published image, for when signing failed during a release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag to sign, e.g. v0.1.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write   # push the signature to GHCR
+      id-token: write   # keyless signing
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: sign
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY}"
+          digest=$(docker buildx imagetools inspect "${image}:${TAG}" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "signing ${image}@${digest}"
+          for i in 1 2 3 4; do
+            cosign sign --yes --verbose "${image}@${digest}" && exit 0
+            echo "signing failed (attempt $i); retrying"; sleep $((i * 30))
+          done
+          exit 1
