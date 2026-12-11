@@ -1,0 +1,10 @@
+.git
+.github
+dist
+docs
+deploy
+*.md
+roundhouse.yaml
+.env
+.env.*
+/roundhouse

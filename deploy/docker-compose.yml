@@ -1,0 +1,26 @@
+# Run Roundhouse with Docker Compose (also works as a Coolify "Docker Compose"
+# resource).
+#
+#   cp roundhouse.example.yaml deploy/roundhouse.yaml   # then edit it
+#   cp deploy/.env.example deploy/.env                   # then fill it in
+#   docker compose -f deploy/docker-compose.yml up -d
+#
+# Postgres (usage history) joins this file in milestone M2.
+
+services:
+  roundhouse:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: ghcr.io/drk1rd/roundhouse:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./roundhouse.yaml:/etc/roundhouse/roundhouse.yaml:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    stop_grace_period: 70s   # longer than server.shutdown_timeout

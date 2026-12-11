@@ -1,0 +1,18 @@
+# Binaries and build output
+/roundhouse
+/rh
+/dist/
+*.test
+*.out
+
+# Real configs and secrets (commit roundhouse.example.yaml instead)
+/roundhouse.yaml
+/deploy/roundhouse.yaml
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

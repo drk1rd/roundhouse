@@ -1,0 +1,129 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+const hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+func env(m map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+}
+
+const base = `
+server:
+  max_body_bytes: ${MAX_BODY:-1048576}
+providers:
+  openrouter:
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1/
+    keys:
+      - ${OR_KEY_1}
+      - { label: backup, value: "${OR_KEY_2}" }
+    headers: { X-Title: "Roundhouse $${literal}" }
+models:
+  smart:
+    targets:
+      - { provider: openrouter, model: anthropic/claude-sonnet-4.5 }
+  "openrouter/*":
+    targets: [ { provider: openrouter, model: "$1" } ]
+virtual_keys:
+  - name: search
+    key_sha256: ` + hash + `
+    models: ["smart"]
+`
+
+func TestParseInterpolatesAndDefaults(t *testing.T) {
+	c, err := Parse([]byte(base), env(map[string]string{
+		"OR_KEY_1": "sk-or-1: with colon",
+		"OR_KEY_2": `sk-"quoted"`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.Providers["openrouter"]
+	if got := p.Keys[0].Value.Reveal(); got != "sk-or-1: with colon" {
+		t.Errorf("key 1 = %q", got)
+	}
+	if p.Keys[0].Label != "openrouter#1" || p.Keys[1].Label != "backup" {
+		t.Errorf("labels = %q, %q", p.Keys[0].Label, p.Keys[1].Label)
+	}
+	if got := p.Keys[1].Value.Reveal(); got != `sk-"quoted"` {
+		t.Errorf("key 2 = %q", got)
+	}
+	if p.BaseURL != "https://openrouter.ai/api/v1" {
+		t.Errorf("base_url not trimmed: %q", p.BaseURL)
+	}
+	if p.Headers["X-Title"] != "Roundhouse ${literal}" {
+		t.Errorf("escape: %q", p.Headers["X-Title"])
+	}
+	if c.Server.MaxBodyBytes != 1048576 {
+		t.Errorf("max_body_bytes = %d", c.Server.MaxBodyBytes)
+	}
+	m := c.Models["smart"]
+	if m.Strategy != "fallback" || m.Retry.MaxAttempts != DefaultMaxAttempts || m.Timeouts.TTFT.D() != DefaultTTFT {
+		t.Errorf("model defaults not applied: %+v", m)
+	}
+}
+
+func TestParseMissingEnvFails(t *testing.T) {
+	_, err := Parse([]byte(base), env(map[string]string{"OR_KEY_1": "x"}))
+	if err == nil || !strings.Contains(err.Error(), "OR_KEY_2 is not set") {
+		t.Fatalf("want missing env error, got %v", err)
+	}
+}
+
+func TestParseEmptyEnvFails(t *testing.T) {
+	_, err := Parse([]byte(base), env(map[string]string{"OR_KEY_1": "x", "OR_KEY_2": ""}))
+	if err == nil || !strings.Contains(err.Error(), "OR_KEY_2 is not set") {
+		t.Fatalf("want empty env error, got %v", err)
+	}
+}
+
+func TestValidateRejectsBadConfig(t *testing.T) {
+	bad := `
+providers:
+  p:
+    type: bedrock
+    base_url: https://x.example/v1?key=abc
+    keys: []
+    headers: { Authorization: "Bearer x" }
+models:
+  "a*b":
+    strategy: weighted
+    targets: [ { provider: nope, model: "" } ]
+virtual_keys:
+  - name: a
+    key_sha256: not-hex
+  - name: a
+    key_sha256: not-hex
+`
+	_, err := Parse([]byte(bad), env(nil))
+	if err == nil {
+		t.Fatal("expected errors")
+	}
+	for _, want := range []string{
+		"not supported yet", "query string", "at least one key", "credentials in keys",
+		"one trailing", "unknown provider", "model: required", "64 hex", "duplicate \"a\"",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in:\n%v", want, err)
+		}
+	}
+}
+
+func TestUnknownFieldFails(t *testing.T) {
+	_, err := Parse([]byte(base+"\nservr: {}\n"), env(map[string]string{"OR_KEY_1": "a", "OR_KEY_2": "b"}))
+	if err == nil || !strings.Contains(err.Error(), "servr") {
+		t.Fatalf("want unknown field error, got %v", err)
+	}
+}
+
+func TestRequiresVirtualKey(t *testing.T) {
+	cfg := strings.Split(base, "virtual_keys:")[0]
+	_, err := Parse([]byte(cfg), env(map[string]string{"OR_KEY_1": "a", "OR_KEY_2": "b"}))
+	if err == nil || !strings.Contains(err.Error(), "at least one virtual key") {
+		t.Fatalf("got %v", err)
+	}
+}

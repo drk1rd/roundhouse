@@ -1,0 +1,120 @@
+// Package usage describes the record kept for every request and where it goes.
+//
+// In M0 records go to the log. M2 adds the Postgres batch writer behind the
+// same Sink interface; the request path never waits on storage.
+package usage
+
+import (
+	"context"
+	"log/slog"
+	"time"
+)
+
+// Status is how a request ended.
+type Status string
+
+const (
+	StatusOK        Status = "ok"
+	StatusError     Status = "error"
+	StatusPartial   Status = "partial"   // stream started, then failed
+	StatusCancelled Status = "cancelled" // client went away
+)
+
+// Attempt is one try against one target.
+type Attempt struct {
+	Provider  string `json:"provider"`
+	Model     string `json:"model"`
+	Key       string `json:"key"` // key label, never the secret
+	Status    int    `json:"status,omitempty"`
+	Class     string `json:"class,omitempty"`
+	LatencyMS int64  `json:"latency_ms"`
+}
+
+// Record is one finished request.
+type Record struct {
+	ID             string
+	TraceID        string
+	CreatedAt      time.Time
+	VirtualKey     string
+	Tags           map[string]string
+	RequestedModel string
+	Provider       string
+	UpstreamModel  string
+	ProviderKey    string
+	Attempts       []Attempt
+
+	Status       Status
+	HTTPStatus   int
+	ErrorClass   string
+	ErrorMessage string
+
+	Stream     bool
+	TTFT       time.Duration
+	Latency    time.Duration
+	FinishSeen bool
+
+	PromptTokens     int64
+	CompletionTokens int64
+	CachedTokens     int64
+	ReasoningTokens  int64
+	CostUSD          float64
+	CostSource       string // provider | catalog | estimate | ""
+
+	ClientIP  string
+	UserAgent string
+}
+
+// Sink receives finished records. Record must not block.
+type Sink interface {
+	Record(*Record)
+}
+
+// LogSink writes each record as one structured log line.
+type LogSink struct{ Log *slog.Logger }
+
+func (s LogSink) Record(r *Record) {
+	attrs := []slog.Attr{
+		slog.String("request_id", r.ID),
+		slog.String("key", r.VirtualKey),
+		slog.String("model", r.RequestedModel),
+		slog.String("provider", r.Provider),
+		slog.String("upstream_model", r.UpstreamModel),
+		slog.String("provider_key", r.ProviderKey),
+		slog.String("status", string(r.Status)),
+		slog.Int("http_status", r.HTTPStatus),
+		slog.Bool("stream", r.Stream),
+		slog.Int("attempts", len(r.Attempts)),
+		slog.Any("attempt_chain", r.Attempts),
+		slog.Float64("latency_ms", ms(r.Latency)),
+		slog.Int64("prompt_tokens", r.PromptTokens),
+		slog.Int64("completion_tokens", r.CompletionTokens),
+	}
+	if r.Stream {
+		attrs = append(attrs, slog.Float64("ttft_ms", ms(r.TTFT)))
+	}
+	if r.CachedTokens > 0 {
+		attrs = append(attrs, slog.Int64("cached_tokens", r.CachedTokens))
+	}
+	if r.ReasoningTokens > 0 {
+		attrs = append(attrs, slog.Int64("reasoning_tokens", r.ReasoningTokens))
+	}
+	if r.CostSource != "" {
+		attrs = append(attrs, slog.Float64("cost_usd", r.CostUSD), slog.String("cost_source", r.CostSource))
+	}
+	if len(r.Tags) > 0 {
+		attrs = append(attrs, slog.Any("tags", r.Tags))
+	}
+	if r.TraceID != "" {
+		attrs = append(attrs, slog.String("trace_id", r.TraceID))
+	}
+	level := slog.LevelInfo
+	if r.Status != StatusOK {
+		attrs = append(attrs, slog.String("error_class", r.ErrorClass), slog.String("error", r.ErrorMessage))
+		if r.Status != StatusCancelled {
+			level = slog.LevelWarn
+		}
+	}
+	s.Log.LogAttrs(context.Background(), level, "request", attrs...)
+}
+
+func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

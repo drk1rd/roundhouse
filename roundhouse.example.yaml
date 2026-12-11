@@ -1,0 +1,103 @@
+# Roundhouse example config. Copy to roundhouse.yaml and edit.
+#
+# Values like ${NAME} come from the environment. A missing or empty variable
+# stops startup, so a forgotten secret never turns into an empty key. Use
+# ${NAME:-default} for optional values and $${ for a literal "${".
+#
+# Validate with:  roundhouse check -config roundhouse.yaml
+
+server:
+  listen: ":8080"
+  max_body_bytes: 33554432       # 32 MiB, room for base64 images
+  shutdown_timeout: 60s          # how long in-flight streams get to finish
+  trust_request_id: false        # keep clients' X-Request-Id as trace_id in logs
+
+log:
+  level: info                    # debug | info | warn | error
+
+# ---------------------------------------------------------------------------
+# Providers: upstream accounts. Each has a pool of keys; when one key is rate
+# limited, rejected or out of credit, the next key is used.
+# Keys are sent in the Authorization header only, never in URLs or logs.
+# ---------------------------------------------------------------------------
+providers:
+  openrouter:
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    keys:
+      - { label: openrouter-main, value: "${OPENROUTER_API_KEY}" }
+      # - { label: openrouter-spare, value: "${OPENROUTER_API_KEY_2}" }   # add more keys to spread load
+    headers:                     # optional: shows your app in OpenRouter's rankings
+      HTTP-Referer: "https://example.com"
+      X-Title: "Roundhouse"
+
+  openai:
+    type: openai_compat
+    base_url: https://api.openai.com/v1
+    keys: [ "${OPENAI_API_KEY}" ]
+
+  gemini:                        # Gemini's OpenAI-compatible endpoint
+    type: openai_compat
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    keys: [ "${GEMINI_API_KEY}" ]
+
+  groq:
+    type: openai_compat
+    base_url: https://api.groq.com/openai/v1
+    keys: [ "${GROQ_API_KEY}" ]
+
+  # Self-hosted models work too (vLLM, Ollama, LM Studio...).
+  # ollama:
+  #   type: openai_compat
+  #   base_url: http://ollama:11434/v1
+  #   keys: [ "ollama" ]         # Ollama ignores the key, but one is required
+
+# ---------------------------------------------------------------------------
+# Models: the names your applications ask for. Each name maps to targets that
+# are tried in order. A target fails over to the next when it times out,
+# returns 5xx (after one retry), or the prompt is too long for it. Client
+# mistakes (other 4xx) are returned straight away.
+# ---------------------------------------------------------------------------
+models:
+  smart:
+    strategy: fallback
+    targets:
+      - { provider: openrouter, model: anthropic/claude-sonnet-4.5 }
+      - { provider: openai, model: gpt-5 }
+      - { provider: openrouter, model: google/gemini-2.5-pro }
+    retry: { max_attempts: 4 }   # across all targets and keys
+    timeouts:
+      ttft: 30s                  # streams: wait this long for the first token
+      idle: 60s                  # streams: max gap between tokens
+      total: 10m                 # whole request, all attempts
+
+  fast:
+    targets:
+      - { provider: groq, model: llama-3.3-70b-versatile }
+      - { provider: gemini, model: gemini-2.5-flash }
+
+  # Keep old model names working while services migrate.
+  gemini-2.5-flash:
+    targets:
+      - { provider: gemini, model: gemini-2.5-flash }
+      - { provider: openrouter, model: google/gemini-2.5-flash }
+
+  # Wildcard: any "openrouter/<model>" goes straight to OpenRouter.
+  "openrouter/*":
+    targets: [ { provider: openrouter, model: "$1" } ]
+
+# ---------------------------------------------------------------------------
+# Virtual keys: one per application, so usage and cost are tracked per app.
+# Create one with:  roundhouse keygen -name billing-service
+# Only the SHA-256 is stored here; the key itself is shown once.
+# ---------------------------------------------------------------------------
+virtual_keys:
+  - name: billing-service
+    key_sha256: "${BILLING_SERVICE_KEY_SHA256}"
+    models: [ "smart", "fast" ]          # optional allow-list (globs); omit for all
+    tags: { team: payments }             # attached to every request's usage
+
+  - name: research-notebook
+    key_sha256: "${RESEARCH_KEY_SHA256}"
+    models: [ "openrouter/*" ]
+    expires_at: 2027-06-30T00:00:00Z
