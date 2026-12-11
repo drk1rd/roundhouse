@@ -166,10 +166,40 @@ models:
 | `timeouts.total` | `10m` | The whole request, every attempt included. |
 | `cache.ttl` | off | Exact-match cache for non-streaming requests. |
 | `cache.scope` | `key` | `key` keeps each application's answers to itself; `global` shares them. |
+| `cache.semantic.embedding_model` | off | Also reuse an answer for a later prompt that means the same thing. Prompts are embedded with this model name (one on this gateway that serves embeddings). See [semantic cache](#semantic-cache). |
+| `cache.semantic.threshold` | `0.95` | Cosine similarity needed to reuse an answer. Lower reuses more, and risks answering a slightly different question. |
 | `hedge.after` | off | A duration such as `2s`, or `auto` (1.5 times the first target's usual latency, between 200ms and 10s). If the first target has not answered by then, the next target is called too and the first answer wins. See [hedged requests](architecture.md#hedged-requests). |
 | `fail_over_on` | none | Successful replies that still move on to the next target: `empty_reply` (no text and no tool call) and `invalid_json` (the request set `response_format` to JSON and the reply is not JSON). Non-streaming requests only. |
 
 Aliases are matched exactly first, then by wildcard.
+
+### Semantic cache
+
+```yaml
+models:
+  support:
+    targets: [ { provider: openai, model: gpt-5-mini } ]
+    cache: { ttl: 24h, semantic: { embedding_model: embed, threshold: 0.95 } }
+  embed:
+    targets: [ { provider: openai, model: text-embedding-3-small } ]
+```
+
+For a non-streaming chat or messages request that misses the exact cache,
+Roundhouse embeds the conversation (every turn with its role, up to the
+last 8,000 characters) through the `embed` model, and looks for a stored
+answer to a prompt with a similarity of at least `threshold`. The answer
+must also have been made with the same settings: tools, temperature,
+response format and every other field but the conversation, and within the
+same application unless `scope: global`. A hit returns the stored answer
+with `X-Gateway-Cache: semantic-hit` and `X-Gateway-Cache-Similarity`, and
+costs only the embedding.
+
+The embedding call goes through the gateway like any request (failover,
+budget, usage under the same application) but is not counted against the
+application's rate limits or model allow-list. Vectors are searched in
+memory and stored in Postgres, so every instance shares them; Postgres
+needs no extension. Clients can still send `X-Gateway-Cache: no-store` or
+`refresh`.
 
 ## virtual_keys
 

@@ -53,11 +53,11 @@ func (h *Handler) cacheLookup(r *http.Request, o op, route *router.Route, rec *u
 
 // serveCached answers from a cache entry and records the request. A hit
 // uses no tokens and costs nothing.
-func (h *Handler) serveCached(w http.ResponseWriter, rec *usage.Record, e *cache.Entry) {
+func (h *Handler) serveCached(w http.ResponseWriter, rec *usage.Record, e *cache.Entry, label string) {
 	hd := w.Header()
 	hd.Set("Content-Type", "application/json")
 	hd.Set("X-Content-Type-Options", "nosniff")
-	hd.Set("X-Gateway-Cache", "hit")
+	hd.Set("X-Gateway-Cache", label)
 	hd.Set("X-Gateway-Provider", e.Provider)
 	hd.Set("X-Gateway-Upstream-Model", e.UpstreamModel)
 	hd.Set("X-Gateway-Attempts", "0")

@@ -41,6 +41,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
+	"github.com/drk1rd/roundhouse/internal/semcache"
 	"github.com/drk1rd/roundhouse/internal/shared"
 	"github.com/drk1rd/roundhouse/internal/sso"
 	"github.com/drk1rd/roundhouse/internal/store"
@@ -239,6 +240,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		s.orgs.Changed = func() { opts.Shared.PublishKeysChanged(context.Background()) }
 	}
 	s.api.Orgs = s.orgs
+	s.api.Semantic = &semcache.Index{DB: opts.DB, Log: log}
 	budgets.Groups = func(key string) []string {
 		k, ok := s.keys.Get(key)
 		if !ok {
@@ -269,6 +271,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 func (s *Server) Start(ctx context.Context) {
 	s.audit.Start(ctx)
 	go s.orgs.Run(ctx, 30*time.Second)
+	go s.api.Semantic.Run(ctx, 15*time.Second)
 	if s.db != nil {
 		al := s.cfg.Alerts
 		w := &forecast.Watcher{DB: s.db, Notifier: s.alerts, Log: s.log, SpikeFactor: 3, SpikeMinUSD: 1, Forecast: true,

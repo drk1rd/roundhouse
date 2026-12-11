@@ -20,6 +20,10 @@ type Info struct {
 	// AnthropicBeta is the client's anthropic-beta header, forwarded to
 	// Anthropic upstreams on /v1/messages.
 	AnthropicBeta string
+	// Internal marks a call the gateway makes for itself (an embedding for
+	// the semantic cache): the application's model allow-list does not
+	// apply.
+	Internal bool
 }
 
 type ctxKey struct{}

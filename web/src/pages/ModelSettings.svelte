@@ -53,7 +53,7 @@
   function startCreate() {
     formError = ''
     form = { create: true, alias: '', strategy: 'fallback', targets: [{ provider: providers[0]?.name || '', model: '', weight: 1, context_window: '' }],
-      max_attempts: '', ttft: '', idle: '', total: '', cache_ttl: '', cache_scope: 'key', hedge_after: '', empty_reply: false, invalid_json: false }
+      max_attempts: '', ttft: '', idle: '', total: '', cache_ttl: '', cache_scope: 'key', hedge_after: '', empty_reply: false, invalid_json: false, cache_embedding_model: '', cache_threshold: '' }
     discover(form.targets[0].provider)
   }
   function startEdit(m) {
@@ -63,6 +63,7 @@
       targets: m.targets.map((t) => ({ provider: t.provider, model: t.model, weight: t.weight ?? 1, context_window: t.context_window || '' })),
       max_attempts: m.max_attempts || '', ttft: m.ttft || '', idle: m.idle || '', total: m.total || '',
       cache_ttl: m.cache_ttl || '', cache_scope: m.cache_scope || 'key', hedge_after: m.hedge_after || '',
+      cache_embedding_model: m.cache_embedding_model || '', cache_threshold: m.cache_threshold || '',
       empty_reply: (m.fail_over_on || []).includes('empty_reply'), invalid_json: (m.fail_over_on || []).includes('invalid_json'),
     }
     for (const t of form.targets) discover(t.provider)
@@ -82,6 +83,10 @@
     if (f.cache_ttl.trim()) {
       b.cache_ttl = f.cache_ttl.trim()
       b.cache_scope = f.cache_scope
+      if (f.cache_embedding_model.trim()) {
+        b.cache_embedding_model = f.cache_embedding_model.trim()
+        if (+f.cache_threshold) b.cache_threshold = +f.cache_threshold
+      }
     }
     if (f.hedge_after.trim()) b.hedge_after = f.hedge_after.trim()
     const fo = [f.empty_reply && 'empty_reply', f.invalid_json && 'invalid_json'].filter(Boolean)
@@ -218,6 +223,11 @@
           <label class="field">Share cached answers
             <select class="input" bind:value={form.cache_scope}><option value="key">Within each application</option><option value="global">Across applications</option></select>
           </label>
+          <label class="field">Semantic cache: embedding model <span class="hint">A model name here that serves embeddings. Reuses answers for prompts that mean the same. Needs "Cache answers for"</span>
+            <input class="input mono" bind:value={form.cache_embedding_model} placeholder="embed" list="aliases" />
+            <datalist id="aliases">{#each list as m}<option value={m.alias}></option>{/each}</datalist>
+          </label>
+          <label class="field">Similarity needed <span class="hint">0 to 1. Default 0.95; lower reuses more</span><input class="input" type="number" min="0" max="1" step="0.01" bind:value={form.cache_threshold} placeholder="0.95" /></label>
           <label class="field">Hedge after <span class="hint">If the first target is this slow, also call the next; the first answer wins. A duration or auto. Empty: off</span><input class="input" bind:value={form.hedge_after} placeholder="auto" /></label>
           <div class="field"><span>Fail over on <span class="hint">Successful replies that still try the next target. Non-streaming only</span></span>
             <label class="check"><input type="checkbox" bind:checked={form.empty_reply} /> Empty reply</label>

@@ -142,6 +142,17 @@ type ModelCache struct {
 	// Scope: key (default) shares cached answers only within one virtual
 	// key; global shares them across all keys.
 	Scope string `yaml:"scope"`
+	// Semantic also reuses answers for prompts that mean the same thing:
+	// prompts are embedded with EmbeddingModel (a model name on this
+	// gateway) and an answer is reused when the cosine similarity is at
+	// least Threshold.
+	Semantic *SemanticCache `yaml:"semantic"`
+}
+
+// SemanticCache configures the semantic cache of a model.
+type SemanticCache struct {
+	EmbeddingModel string  `yaml:"embedding_model"`
+	Threshold      float64 `yaml:"threshold"` // default 0.95
 }
 
 // Database is the Postgres connection for usage history. Optional: without
@@ -937,6 +948,14 @@ func (c *Config) Validate() error {
 			}
 			if mc.Scope != "" && mc.Scope != "key" && mc.Scope != "global" {
 				add("%s.cache.scope: must be key or global", where)
+			}
+			if sc := mc.Semantic; sc != nil {
+				if sc.EmbeddingModel == "" {
+					add("%s.cache.semantic.embedding_model: required (a model name on this gateway that serves embeddings)", where)
+				}
+				if sc.Threshold < 0 || sc.Threshold > 1 {
+					add("%s.cache.semantic.threshold: must be between 0 and 1", where)
+				}
 			}
 		}
 		if m.Retry.MaxAttempts < 1 || m.Retry.MaxAttempts > 20 {

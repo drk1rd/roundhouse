@@ -41,6 +41,9 @@ every application used and spent.
 - **Teams, customers and tiers.** Group applications under teams and
   customers with nested budgets and rate limits, and give applications
   named limit tiers.
+- **Semantic cache.** Reuse answers for prompts that mean the same thing,
+  using any embedding model behind the gateway; plain Postgres, no vector
+  extension.
 - **Three ways to connect.** Each application or tenant uses the shared URL
   with its own key, a private URL plus its key, or a private URL alone.
 - **Keys, limits and budgets.** A virtual key per application with model

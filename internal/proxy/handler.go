@@ -32,6 +32,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
+	"github.com/drk1rd/roundhouse/internal/semcache"
 	"github.com/drk1rd/roundhouse/internal/tracing"
 	"github.com/drk1rd/roundhouse/internal/usage"
 )
@@ -56,9 +57,10 @@ type Handler struct {
 	Cache        cache.Store     // nil: caching off everywhere
 	Guard        *guardrails.Set // nil or empty: no guardrails
 	OnGuardrail  func(rule, action string)
-	Payloads     *PayloadPolicy // nil: request and response bodies are not stored
-	Retries      *RetryBudget   // nil: no retry budget
-	Orgs         *orgs.Store    // nil: no teams, customers or tiers
+	Payloads     *PayloadPolicy  // nil: request and response bodies are not stored
+	Retries      *RetryBudget    // nil: no retry budget
+	Orgs         *orgs.Store     // nil: no teams, customers or tiers
+	Semantic     *semcache.Index // nil: no semantic cache
 }
 
 // ChatCompletions handles POST /v1/chat/completions.
@@ -96,7 +98,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 		o.writeError(w, apierr.BadRequest("`model` is required and must be a string.").WithParam("model"))
 		return
 	}
-	if !info.Key.AllowsModel(model.Str) {
+	if !info.Internal && !info.Key.AllowsModel(model.Str) {
 		o.writeError(w, apierr.New(http.StatusForbidden, apierr.TypePermission, "model_not_allowed",
 			"This API key is not allowed to use the model `"+model.Str+"`.").WithParam("model"))
 		return
@@ -193,6 +195,9 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 	if needEst {
 		est = o.estimate(body)
 	}
+	if info.Internal { // the gateway's own call: the client request already passed
+		lim.RPM, lim.TPM, chain = 0, 0, nil
+	}
 	d := h.Limits.Admit(info.Key.Name, lim.RPM, lim.TPM, est)
 	setRateHeaders(w.Header(), lim, d)
 	who := "this API key"
@@ -229,17 +234,35 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 				h.Limits.Settle(budget.GroupKey(g.Name), g.Limits.TPM, -est)
 			}
 		}
-		h.serveCached(w, rec, hit)
+		h.serveCached(w, rec, hit, "hit")
 		return
 	case cacheMiss:
 		w.Header().Set("X-Gateway-Cache", "miss")
 	case cacheRefresh:
 		w.Header().Set("X-Gateway-Cache", "refresh")
 	}
+	var sq *semanticQuery
+	if cmode == cacheMiss || cmode == cacheRefresh {
+		q, e, sim := h.semanticLookup(r, o, route, body)
+		if e != nil && cmode == cacheMiss {
+			if lim.TPM > 0 {
+				h.Limits.Settle(info.Key.Name, lim.TPM, -est)
+			}
+			for _, g := range chain {
+				if g.Limits.TPM > 0 {
+					h.Limits.Settle(budget.GroupKey(g.Name), g.Limits.TPM, -est)
+				}
+			}
+			h.serveSemantic(w, rec, e, sim)
+			return
+		}
+		sq = q
+	}
 
 	ex.run()
 	if cmode == cacheMiss || cmode == cacheRefresh {
 		h.cacheStore(r, route, rec, ex.okBody, ckey)
+		h.semanticStore(route, rec, ex.okBody, sq)
 	}
 	used := int(rec.PromptTokens+rec.CompletionTokens) - est
 	if lim.TPM > 0 {
