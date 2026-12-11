@@ -139,7 +139,7 @@ func (s *Server) reloadCatalog(ctx context.Context) error {
 	}
 	s.install(t)
 	s.catLoaded.Store(true)
-	return nil
+	return s.reloadMCP(ctx)
 }
 
 // errInvalid wraps a validation failure of a proposed catalog change.

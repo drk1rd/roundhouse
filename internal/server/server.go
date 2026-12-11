@@ -31,6 +31,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/guardrails"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/keys"
+	"github.com/drk1rd/roundhouse/internal/mcp"
 	"github.com/drk1rd/roundhouse/internal/metrics"
 	"github.com/drk1rd/roundhouse/internal/pricing"
 	"github.com/drk1rd/roundhouse/internal/proxy"
@@ -68,6 +69,7 @@ type Server struct {
 	clickhouse      *export.ClickHouse
 	writer          *usage.Writer
 	draining        atomic.Bool
+	mcp             *mcp.Gateway
 }
 
 // Options are the parts built outside the server.
@@ -223,6 +225,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		},
 	}
 	s.api.Router = s.router
+	s.mcp = s.newMCPGateway()
 	// Start with the config file's providers and models; the database's are
 	// added once it is reachable (see Start).
 	t, err := s.build(context.Background(), nil, nil)
@@ -328,9 +331,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/v1/responses", s.authed(method(http.MethodPost, s.api.Responses)))
 	mux.Handle("/v1/messages", s.authed(method(http.MethodPost, s.api.Messages)))
 	mux.Handle("/v1/messages/count_tokens", s.authed(method(http.MethodPost, s.api.CountTokens)))
+	mux.Handle("/mcp", s.authed(s.mcp))
 	if !s.cfg.Server.AdminToken.Empty() {
 		mux.Handle("/admin/api/providers", s.admin(method(http.MethodGet, s.providersStatus)))
 		s.registerSettings(mux)
+		s.registerMCPSettings(mux)
 		(&admin.Keys{Store: s.keys, DB: s.dbKeys, Budgets: s.budgets, Log: s.log}).Register(mux, s.admin)
 		if s.db != nil {
 			(&admin.Handler{DB: s.db, Log: s.log, PayloadsEnabled: s.cfg.Payloads.Enabled}).Register(mux, s.admin)

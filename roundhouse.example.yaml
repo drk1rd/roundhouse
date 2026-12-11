@@ -304,3 +304,13 @@ virtual_keys:
     key_sha256: "${RESEARCH_KEY_SHA256}"
     models: [ "openrouter/*" ]
     expires_at: 2027-06-30T00:00:00Z
+
+# ---------------------------------------------------------------------------
+# MCP gateway: tool servers offered to applications at /mcp. Tools are named
+# server__tool; limit them per application with mcp_tools on the key.
+# ---------------------------------------------------------------------------
+# mcp_servers:
+#   github:
+#     url: https://api.githubcopilot.com/mcp/
+#     headers: { Authorization: "Bearer ${GITHUB_MCP_TOKEN}" }
+#     tools: [ "get_*", "search_*" ]   # offer only these; empty = all

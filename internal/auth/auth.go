@@ -67,6 +67,9 @@ type Key struct {
 	// alone is the credential).
 	EndpointMode string `json:"endpoint_mode"`
 	EndpointHint string `json:"endpoint_hint,omitempty"` // the start and end of the URL token
+	// MCPTools are globs on "server__tool" naming the MCP tools this
+	// application may list and call. Empty means every tool.
+	MCPTools []string `json:"mcp_tools"`
 
 	creds    []credential
 	endpoint [32]byte // SHA-256 of the URL token, when EndpointMode is not off
@@ -96,6 +99,19 @@ func (k *Key) AllowsModel(model string) bool {
 	}
 	for _, g := range k.Models {
 		if Match(g, model) {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowsTool reports whether the key may use an MCP tool (server__tool).
+func (k *Key) AllowsTool(name string) bool {
+	if len(k.MCPTools) == 0 {
+		return true
+	}
+	for _, g := range k.MCPTools {
+		if Match(g, name) {
 			return true
 		}
 	}
@@ -138,7 +154,7 @@ func NewStore(vks []config.VirtualKey, log *slog.Logger) *Store {
 				RPM: vk.RPM, TPM: vk.TPM, DailyBudgetUSD: vk.DailyBudgetUSD,
 				MonthlyBudgetUSD: vk.MonthlyBudgetUSD, BudgetMode: mode,
 			},
-			ExpiresAt: vk.ExpiresAt, Disabled: vk.Disabled, AllowOverrides: vk.AllowOverrides,
+			ExpiresAt: vk.ExpiresAt, Disabled: vk.Disabled, AllowOverrides: vk.AllowOverrides, MCPTools: vk.MCPTools,
 			EndpointMode: EndpointOff,
 			creds:        []credential{{hash: h}},
 		})

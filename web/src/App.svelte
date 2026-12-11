@@ -9,10 +9,11 @@
   import Keys from './pages/Keys.svelte'
   import ProviderSettings from './pages/ProviderSettings.svelte'
   import ModelSettings from './pages/ModelSettings.svelte'
+  import MCPSettings from './pages/MCPSettings.svelte'
 
   const nav = [
     { group: 'Monitoring', items: [['overview', 'Overview', Overview], ['usage', 'Usage and cost', Usage], ['requests', 'Request log', Requests], ['providers', 'Provider health', Providers]] },
-    { group: 'Configuration', items: [['connections', 'Providers', ProviderSettings], ['models', 'Models', ModelSettings]] },
+    { group: 'Configuration', items: [['connections', 'Providers', ProviderSettings], ['models', 'Models', ModelSettings], ['tools', 'MCP servers', MCPSettings]] },
     { group: 'Access', items: [['keys', 'Applications', Keys]] },
   ]
   const pages = nav.flatMap((g) => g.items)

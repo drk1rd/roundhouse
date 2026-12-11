@@ -33,6 +33,9 @@ every application used and spent.
 - **Everything from the console.** Add providers and keys, define model
   names and fallbacks, and create applications without a restart. Provider
   keys are stored encrypted.
+- **MCP gateway.** One MCP endpoint in front of all your tool servers:
+  credentials added by the gateway, tools limited per application, and
+  every tool call logged.
 - **Three ways to connect.** Each application or tenant uses the shared URL
   with its own key, a private URL plus its key, or a private URL alone.
 - **Keys, limits and budgets.** A virtual key per application with model
@@ -173,6 +176,7 @@ are in [architecture](docs/architecture.md).
 | [Configuration](docs/configuration.md) | Every setting, with defaults |
 | [Providers](docs/providers.md) | OpenAI-compatible, Anthropic, Azure, Bedrock; format translation; Claude Code |
 | [API](docs/api.md) | Model endpoints, headers, errors and the admin API |
+| [MCP gateway](docs/mcp.md) | One MCP endpoint for your tool servers, per-application tools, call logging |
 | [Deployment](docs/deployment.md) | Docker, binaries, reverse proxies, several instances, Kubernetes |
 | [Operations](docs/operations.md) | Console, metrics, alerts, tracing, ClickHouse, outages |
 | [Architecture](docs/architecture.md) | The request path, strategies, failover and storage |

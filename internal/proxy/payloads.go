@@ -18,6 +18,15 @@ func (p *PayloadPolicy) applies(key, alias string) bool {
 	return p != nil && globMatch(p.Models, alias) && globMatch(p.Keys, key)
 }
 
+// Applies reports whether bodies are stored for this application and
+// route, and the size cap.
+func (p *PayloadPolicy) Applies(key, alias string) (bool, int) {
+	if !p.applies(key, alias) {
+		return false, 0
+	}
+	return true, p.MaxBytes
+}
+
 func globMatch(globs []string, s string) bool {
 	if len(globs) == 0 {
 		return true

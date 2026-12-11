@@ -31,7 +31,7 @@
     load()
   })
 
-  const blank = { name: '', models: '', tags: '', rpm: 0, tpm: 0, daily_budget_usd: 0, monthly_budget_usd: 0, budget_mode: 'hard', expires_at: '', disabled: false, allow_overrides: false, endpoint_mode: 'off' }
+  const blank = { name: '', models: '', tags: '', rpm: 0, tpm: 0, daily_budget_usd: 0, monthly_budget_usd: 0, budget_mode: 'hard', expires_at: '', disabled: false, allow_overrides: false, endpoint_mode: 'off', mcp_tools: '' }
   const origin = location.origin
   const modes = [
     { id: 'off', title: 'Shared URL with an API key', text: 'Every application uses the same address and sends its own key. The default.' },
@@ -52,6 +52,7 @@
       daily_budget_usd: k.limits.daily_budget_usd || 0, monthly_budget_usd: k.limits.monthly_budget_usd || 0,
       budget_mode: k.limits.budget_mode, expires_at: k.expires_at ? k.expires_at.slice(0, 16) : '', disabled: k.disabled,
       allow_overrides: !!k.allow_overrides,
+      mcp_tools: (k.mcp_tools || []).join(', '),
     }
   }
 
@@ -73,6 +74,7 @@
       ...(f.expires_at ? { expires_at: new Date(f.expires_at).toISOString() } : {}),
       disabled: f.disabled,
       allow_overrides: f.allow_overrides,
+      mcp_tools: f.mcp_tools.split(',').map((s) => s.trim()).filter(Boolean),
     }
   }
 
@@ -250,6 +252,7 @@
         </fieldset>
       {/if}
       <label class="field">Allowed models <span class="hint">Comma-separated globs, such as smart, openrouter/*. Empty allows all.</span><input class="input" bind:value={editing.models} /></label>
+      <label class="field">Allowed MCP tools <span class="hint">Comma-separated globs on server__tool, such as github__get_*. Empty allows every tool.</span><input class="input mono" bind:value={editing.mcp_tools} placeholder="github__*, search__query" /></label>
       <label class="field">Tags <span class="hint">key=value pairs added to all of this key's usage.</span><input class="input" bind:value={editing.tags} placeholder="team=payments, env=prod" /></label>
       <div class="two">
         <label class="field">Requests per minute<input class="input" type="number" min="0" bind:value={editing.rpm} /></label>

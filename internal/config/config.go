@@ -38,6 +38,19 @@ type Config struct {
 	Guardrails  []Guardrail         `yaml:"guardrails"`
 	ClickHouse  ClickHouse          `yaml:"clickhouse"`
 	Payloads    Payloads            `yaml:"payloads"`
+	// MCPServers are upstream MCP servers offered through the gateway's
+	// /mcp endpoint.
+	MCPServers map[string]MCPServer `yaml:"mcp_servers"`
+}
+
+// MCPServer is an upstream MCP server reached over Streamable HTTP.
+type MCPServer struct {
+	URL string `yaml:"url"`
+	// Headers are sent on every call to the server (credentials, for
+	// example). Applications never see them.
+	Headers map[string]secret.Secret `yaml:"headers"`
+	// Tools limits which of the server's tools are offered (globs). Empty: all.
+	Tools []string `yaml:"tools"`
 }
 
 // Payloads controls storing request and response bodies (prompts and
@@ -362,6 +375,9 @@ type VirtualKey struct {
 	// AllowOverrides lets this key pick a target or turn off fallback per
 	// request (X-Gateway-Route, X-Gateway-No-Fallback).
 	AllowOverrides bool `yaml:"allow_overrides"`
+	// MCPTools limits which MCP tools (globs on "server__tool") the key may
+	// use through the MCP gateway. Empty: all.
+	MCPTools []string `yaml:"mcp_tools"`
 }
 
 // Duration is a time.Duration written as "30s" in YAML.
@@ -892,6 +908,16 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	for _, name := range sortedKeys(c.MCPServers) {
+		m := c.MCPServers[name]
+		where := fmt.Sprintf("mcp_servers[%q]", name)
+		if !validName(name) || strings.Contains(name, "__") {
+			add("%s: names use lowercase letters, digits, - and _ (no double underscore)", where)
+		}
+		if u, err := url.Parse(m.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			add("%s.url: must be an http or https URL", where)
+		}
+	}
 	if len(c.VirtualKeys) == 0 && c.Database.URL.Empty() {
 		add("virtual_keys: at least one virtual key is required (create one with `roundhouse keygen`), " +
 			"or set database.url and admin_token to manage keys through the admin API")
@@ -940,4 +966,19 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// validName reports whether a provider or server name is lowercase letters,
+// digits, - and _, starting with a letter or digit.
+func validName(s string) bool {
+	if s == "" || len(s) > 63 {
+		return false
+	}
+	for i, r := range s {
+		ok := r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || (i > 0 && (r == '-' || r == '_'))
+		if !ok {
+			return false
+		}
+	}
+	return true
 }

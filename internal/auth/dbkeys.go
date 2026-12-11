@@ -37,6 +37,7 @@ type KeySpec struct {
 	ExpiresAt        *time.Time         `json:"expires_at"`
 	Disabled         *bool              `json:"disabled"`
 	AllowOverrides   *bool              `json:"allow_overrides"`
+	MCPTools         *[]string          `json:"mcp_tools"`
 }
 
 func (s *KeySpec) validate(creating bool) error {
@@ -70,6 +71,13 @@ func (s *KeySpec) validate(creating bool) error {
 			}
 		}
 	}
+	if s.MCPTools != nil {
+		for _, m := range *s.MCPTools {
+			if m == "" {
+				return bad("mcp_tools must not contain empty strings")
+			}
+		}
+	}
 	if s.Tags != nil && len(*s.Tags) > 50 {
 		return bad("at most 50 tags")
 	}
@@ -97,7 +105,7 @@ func (d *DBKeys) loadAndNotify(ctx context.Context) error {
 const keyCols = `id::text, name, key_hash, key_prefix, prev_key_hash, prev_valid_until, models, tags,
 	rpm, tpm, coalesce(daily_budget_usd, 0)::float8, coalesce(monthly_budget_usd, 0)::float8,
 	budget_mode, expires_at, disabled, created_at, updated_at, allow_overrides,
-	endpoint_hash, coalesce(endpoint_hint, ''), endpoint_mode`
+	endpoint_hash, coalesce(endpoint_hint, ''), endpoint_mode, mcp_tools`
 
 func scanKey(row pgx.CollectableRow) (*Key, error) {
 	k := &Key{Source: SourceDB}
@@ -106,7 +114,7 @@ func scanKey(row pgx.CollectableRow) (*Key, error) {
 	err := row.Scan(&k.ID, &k.Name, &hash, &k.Prefix, &prev, &prevUntil, &k.Models, &k.Tags,
 		&k.Limits.RPM, &k.Limits.TPM, &k.Limits.DailyBudgetUSD, &k.Limits.MonthlyBudgetUSD,
 		&k.Limits.BudgetMode, &k.ExpiresAt, &k.Disabled, &k.CreatedAt, &k.UpdatedAt, &k.AllowOverrides,
-		&ep, &k.EndpointHint, &k.EndpointMode)
+		&ep, &k.EndpointHint, &k.EndpointMode, &k.MCPTools)
 	if err != nil {
 		return nil, err
 	}
@@ -179,13 +187,17 @@ func (d *DBKeys) Create(ctx context.Context, spec KeySpec) (string, *Key, error)
 	if spec.Tags != nil {
 		tags = *spec.Tags
 	}
+	mcpTools := []string{}
+	if spec.MCPTools != nil {
+		mcpTools = *spec.MCPTools
+	}
 	rows, err := d.DB.Query(ctx, `INSERT INTO virtual_keys
 		(name, key_hash, key_prefix, models, tags, rpm, tpm, daily_budget_usd, monthly_budget_usd,
-		 budget_mode, expires_at, disabled, allow_overrides)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, nullif($8::numeric, 0), nullif($9::numeric, 0), $10, $11, $12, $13)
+		 budget_mode, expires_at, disabled, allow_overrides, mcp_tools)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, nullif($8::numeric, 0), nullif($9::numeric, 0), $10, $11, $12, $13, $14)
 		RETURNING `+keyCols,
 		*spec.Name, hash[:], DisplayPrefix(secret), models, tags, deref(spec.RPM), deref(spec.TPM),
-		deref(spec.DailyBudgetUSD), deref(spec.MonthlyBudgetUSD), mode, spec.ExpiresAt, deref(spec.Disabled), deref(spec.AllowOverrides))
+		deref(spec.DailyBudgetUSD), deref(spec.MonthlyBudgetUSD), mode, spec.ExpiresAt, deref(spec.Disabled), deref(spec.AllowOverrides), mcpTools)
 	if err != nil {
 		return "", nil, err
 	}
@@ -242,6 +254,9 @@ func (d *DBKeys) Update(ctx context.Context, name string, spec KeySpec) (*Key, e
 	}
 	if spec.Disabled != nil {
 		set("disabled", *spec.Disabled)
+	}
+	if spec.MCPTools != nil {
+		set("mcp_tools", *spec.MCPTools)
 	}
 	if spec.AllowOverrides != nil {
 		set("allow_overrides", *spec.AllowOverrides)

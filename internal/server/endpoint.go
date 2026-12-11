@@ -24,7 +24,7 @@ func (s *Server) privateEndpoint(mux *http.ServeMux) http.Handler {
 				apierr.Write(w, e)
 			}
 		}
-		if !strings.HasPrefix(rest, "/v1/") {
+		if !strings.HasPrefix(rest, "/v1/") && rest != "/mcp" {
 			// Never echo the path: it contains the token.
 			fail(apierr.New(http.StatusNotFound, apierr.TypeNotFound, "unknown_url", "Unknown request URL. Use <endpoint URL>/v1/..."))
 			return
@@ -50,7 +50,7 @@ func (s *Server) privateEndpoint(mux *http.ServeMux) http.Handler {
 // the admin API or the console).
 func isAPIPath(p string) bool {
 	switch p {
-	case "/v1/chat/completions", "/v1/models", "/v1/embeddings", "/v1/responses", "/v1/messages", "/v1/messages/count_tokens":
+	case "/v1/chat/completions", "/v1/models", "/v1/embeddings", "/v1/responses", "/v1/messages", "/v1/messages/count_tokens", "/mcp":
 		return true
 	}
 	return false
