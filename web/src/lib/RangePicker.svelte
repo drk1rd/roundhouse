@@ -1,11 +1,11 @@
 <script>
   import { RANGES } from './format.js'
   let { hours = $bindable(24 * 7) } = $props()
+  const short = { 24: '24h', 168: '7d', 720: '30d', 2160: '90d' }
 </script>
 
-<label class="field">
-  Period
-  <select bind:value={hours}>
-    {#each RANGES as [label, h]}<option value={h}>{label}</option>{/each}
-  </select>
-</label>
+<div class="segmented" role="group" aria-label="Period">
+  {#each RANGES as [label, h]}
+    <button type="button" aria-pressed={hours === h} title={label} onclick={() => (hours = h)}>{short[h]}</button>
+  {/each}
+</div>

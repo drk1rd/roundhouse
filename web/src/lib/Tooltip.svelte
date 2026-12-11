@@ -23,15 +23,15 @@
     transform: translate(-50%, calc(-100% - 10px));
     background: var(--surface-1);
     border: 1px solid var(--border);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-    border-radius: 8px;
-    padding: 8px 10px;
+    box-shadow: var(--shadow-pop);
+    border-radius: 9px;
+    padding: 8px 11px;
     pointer-events: none;
     white-space: nowrap;
     z-index: 10;
     font-size: 12px;
   }
-  .t { color: var(--text-secondary); margin-bottom: 2px; }
+  .t { color: var(--text-tertiary); margin-bottom: 3px; font-size: 11.5px; }
   .r { display: flex; gap: 6px; align-items: center; }
   .key { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
   strong { font-size: 13px; }

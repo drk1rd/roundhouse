@@ -172,12 +172,12 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 	reg.OnChange = func(provider, model string, open bool, lastErr string) {
 		if open {
 			notifier.Notify(alerts.Event{Kind: alerts.CircuitOpen, Severity: alerts.Warning, Subject: provider + "/" + model,
-				Title:  fmt.Sprintf("%s · %s keeps failing; traffic is skipping it", provider, model),
+				Title:  fmt.Sprintf("%s/%s keeps failing; traffic is skipping it", provider, model),
 				Text:   "Requests fall back to other targets until a probe succeeds. Last error: " + lastErr,
 				Fields: map[string]string{"provider": provider, "model": model}})
 		} else {
 			notifier.Notify(alerts.Event{Kind: alerts.CircuitClosed, Severity: alerts.Info, Subject: provider + "/" + model,
-				Title: fmt.Sprintf("%s · %s recovered", provider, model), Text: "It receives traffic again."})
+				Title: fmt.Sprintf("%s/%s recovered", provider, model), Text: "It receives traffic again."})
 		}
 	}
 	ar := cfg.Alerts.ErrorRate

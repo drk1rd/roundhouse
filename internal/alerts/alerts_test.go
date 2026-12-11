@@ -30,7 +30,7 @@ func TestCooldownDedupes(t *testing.T) {
 
 func TestSlackPayload(t *testing.T) {
 	b := string(payload("slack", Event{Severity: Critical, Title: "T", Text: "body", Fields: map[string]string{"b": "2", "a": "1"}}))
-	if !strings.Contains(b, `:rotating_light: *T*\nbody\n• a: 1\n• b: 2`) {
+	if !strings.Contains(b, `[CRITICAL] *T*\nbody\n- a: 1\n- b: 2`) {
 		t.Fatalf("slack payload = %s", b)
 	}
 }

@@ -1,8 +1,10 @@
 <script>
   import { api } from '../lib/api.js'
   import { num, usd, when } from '../lib/format.js'
+  import PageHeader from '../lib/PageHeader.svelte'
   import Status from '../lib/Status.svelte'
   import Meter from '../lib/Meter.svelte'
+  import Icon from '../lib/Icon.svelte'
 
   let keys = $state([])
   let error = $state('')
@@ -116,61 +118,60 @@
   const keyState = (k) => (k.disabled ? 'disabled' : k.expires_at && new Date(k.expires_at) < new Date() ? 'expired' : 'active')
 </script>
 
-<div class="row between">
-  <h1>Keys</h1>
-  <button class="primary" onclick={startCreate}>New key</button>
-</div>
-<p class="muted">One key per application. Keys from the config file are shown but can only be changed there.</p>
+<PageHeader title="API keys" description="One virtual key per application. Keys from the config file are listed but can only be changed there.">
+  <button class="btn primary" onclick={startCreate}><Icon name="plus" size={14} />New key</button>
+</PageHeader>
 
-{#if error}<div class="error-box" role="alert">{error}</div>{/if}
+{#if error}<div class="error-box" role="alert"><Icon name="alert" />{error}</div>{/if}
 
 {#if secret}
   <section class="card secret" role="alert">
-    <h2>Key for “{secret.name}”</h2>
-    <p>Copy it now: it is not shown again.</p>
-    <div class="row"><code class="key">{secret.key}</code><button onclick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
-    <button class="dismiss" onclick={() => (secret = null)}>I have stored it</button>
+    <div class="row"><span class="status good">Key created</span><span class="faint">{secret.name}</span></div>
+    <p class="muted small">Copy it now. It is not shown again.</p>
+    <div class="secret-row"><code class="key">{secret.key}</code><button class="btn" onclick={copy}><Icon name="copy" size={14} />{copied ? 'Copied' : 'Copy'}</button></div>
+    <div><button class="btn ghost sm" onclick={() => (secret = null)}>I have stored it</button></div>
   </section>
 {/if}
 
 <section class="card" class:loading>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Name</th><th>Status</th><th>Models</th><th>Limits</th><th>Spend</th><th></th></tr></thead>
+      <thead><tr><th>Application</th><th>Status</th><th>Models</th><th>Limits</th><th>Spend</th><th></th></tr></thead>
       <tbody>
         {#each keys as k (k.name)}
           <tr>
             <td>
-              <strong class="nowrap">{k.name}</strong>
-              <div class="muted small nowrap mono">{k.source === 'config' ? 'config file' : k.prefix}</div>
-              {#if Object.keys(k.tags || {}).length}<div class="muted small">{Object.entries(k.tags).map(([a, b]) => `${a}=${b}`).join(', ')}</div>{/if}
+              <div class="name">{k.name}</div>
+              <div class="faint mono">{k.source === 'config' ? 'config file' : k.prefix}</div>
+              {#if Object.keys(k.tags || {}).length}<div class="tags">{#each Object.entries(k.tags) as [a, b]}<span class="tag">{a}={b}</span>{/each}</div>{/if}
             </td>
-            <td><Status state={keyState(k)} />{#if k.expires_at}<div class="muted small">expires {when(k.expires_at)}</div>{/if}</td>
-            <td class="small">{k.models?.length ? k.models.join(', ') : 'all'}</td>
+            <td><Status state={keyState(k)} />{#if k.expires_at}<div class="faint small">expires {when(k.expires_at)}</div>{/if}</td>
+            <td class="small">{k.models?.length ? k.models.join(', ') : 'All models'}</td>
             <td class="small">
-              {k.limits.rpm ? `${num(k.limits.rpm)} req/min` : ''}{k.limits.rpm && k.limits.tpm ? ' · ' : ''}{k.limits.tpm ? `${num(k.limits.tpm)} tokens/min` : ''}
-              {#if !k.limits.rpm && !k.limits.tpm}<span class="muted">no rate limit</span>{/if}
-              {#if k.limits.daily_budget_usd || k.limits.monthly_budget_usd}<div class="muted">{k.limits.budget_mode} budget</div>{/if}
+              {#if k.limits.rpm}<div>{num(k.limits.rpm)} req/min</div>{/if}
+              {#if k.limits.tpm}<div>{num(k.limits.tpm)} tokens/min</div>{/if}
+              {#if !k.limits.rpm && !k.limits.tpm}<div class="faint">No rate limit</div>{/if}
+              {#if k.limits.daily_budget_usd || k.limits.monthly_budget_usd}<div class="faint">{k.limits.budget_mode === 'soft' ? 'Soft' : 'Hard'} budget</div>{/if}
             </td>
             <td><div class="spend">
               {#if k.limits.daily_budget_usd}<Meter label="Today" used={k.spend.today_usd} limit={k.limits.daily_budget_usd} />{/if}
               {#if k.limits.monthly_budget_usd}<Meter label="This month" used={k.spend.this_month_usd} limit={k.limits.monthly_budget_usd} />{/if}
               {#if !k.limits.daily_budget_usd && !k.limits.monthly_budget_usd}
-                <div><span class="num">{usd(k.spend.today_usd)}</span> <span class="muted small">today</span></div>
-                <div><span class="num">{usd(k.spend.this_month_usd)}</span> <span class="muted small">this month</span></div>
+                <div class="small"><span class="num">{usd(k.spend.today_usd)}</span> <span class="faint">today</span></div>
+                <div class="small"><span class="num">{usd(k.spend.this_month_usd)}</span> <span class="faint">this month</span></div>
               {/if}
             </div></td>
             <td><div class="actions">
               {#if k.source === 'db'}
-                <button onclick={() => startEdit(k)}>Edit</button>
-                <button onclick={() => rotate(k)}>Rotate</button>
-                <button class="danger" onclick={() => revoke(k)}>Revoke</button>
+                <button class="btn sm" onclick={() => startEdit(k)}>Edit</button>
+                <button class="btn sm" onclick={() => rotate(k)}>Rotate</button>
+                <button class="btn sm danger" onclick={() => revoke(k)}>Revoke</button>
               {/if}
-              <a href="#/requests" onclick={() => sessionStorage.setItem('rh.filter.key', k.name)} class="small">Requests</a>
+              <a class="btn ghost sm" href="#/requests" onclick={() => sessionStorage.setItem('rh.filter.key', k.name)}>Requests</a>
             </div></td>
           </tr>
         {:else}
-          <tr><td colspan="6" class="muted">No keys yet. Create one for each application that will call Roundhouse.</td></tr>
+          <tr><td colspan="6" class="empty">No keys yet. Create one for each application that will call Roundhouse.</td></tr>
         {/each}
       </tbody>
     </table>
@@ -179,46 +180,47 @@
 
 {#if editing}
   <div class="backdrop" onclick={() => (editing = null)} role="presentation"></div>
-  <form class="panel card" onsubmit={save} aria-label="{editing.mode === 'create' ? 'New key' : 'Edit key'}">
-    <h2>{editing.mode === 'create' ? 'New key' : `Edit “${editing.original}”`}</h2>
-    <label class="field">Name<input bind:value={editing.name} required maxlength="100" pattern="[^\/\?#%\s]+" title="No spaces, /, ?, # or %" /></label>
-    <label class="field">Allowed models <span>comma-separated globs, e.g. smart, openrouter/*; empty for all</span><input bind:value={editing.models} /></label>
-    <label class="field">Tags <span>key=value, comma-separated; added to all this key's usage</span><input bind:value={editing.tags} placeholder="team=payments, env=prod" /></label>
-    <div class="two">
-      <label class="field">Requests per minute <span>0 = unlimited</span><input type="number" min="0" bind:value={editing.rpm} /></label>
-      <label class="field">Tokens per minute <span>0 = unlimited</span><input type="number" min="0" bind:value={editing.tpm} /></label>
-      <label class="field">Daily budget, USD <span>0 = none</span><input type="number" min="0" step="any" bind:value={editing.daily_budget_usd} /></label>
-      <label class="field">Monthly budget, USD <span>0 = none</span><input type="number" min="0" step="any" bind:value={editing.monthly_budget_usd} /></label>
+  <form class="panel" onsubmit={save} aria-label={editing.mode === 'create' ? 'New key' : 'Edit key'}>
+    <div class="panel-head">
+      <h2>{editing.mode === 'create' ? 'New key' : `Edit ${editing.original}`}</h2>
+      <button type="button" class="btn ghost sm" onclick={() => (editing = null)} aria-label="Close"><Icon name="close" size={14} /></button>
     </div>
-    <label class="field">When a budget is spent
-      <select bind:value={editing.budget_mode}>
-        <option value="hard">Refuse requests (hard)</option>
-        <option value="soft">Allow, with a warning header (soft)</option>
-      </select>
-    </label>
-    <label class="field">Expires <span>optional</span><input type="datetime-local" bind:value={editing.expires_at} /></label>
-    <label class="check"><input type="checkbox" bind:checked={editing.disabled} /> Disabled</label>
-    <div class="row">
-      <button class="primary" disabled={busy}>{editing.mode === 'create' ? 'Create key' : 'Save'}</button>
-      <button type="button" onclick={() => (editing = null)}>Cancel</button>
+    <div class="panel-body">
+      <label class="field">Name<input class="input" bind:value={editing.name} required maxlength="100" pattern="[^\/\?#%\s]+" title="No spaces, /, ?, # or %" /></label>
+      <label class="field">Allowed models <span class="hint">Comma-separated globs, such as smart, openrouter/*. Empty allows all.</span><input class="input" bind:value={editing.models} /></label>
+      <label class="field">Tags <span class="hint">key=value pairs added to all of this key's usage.</span><input class="input" bind:value={editing.tags} placeholder="team=payments, env=prod" /></label>
+      <div class="two">
+        <label class="field">Requests per minute<input class="input" type="number" min="0" bind:value={editing.rpm} /></label>
+        <label class="field">Tokens per minute<input class="input" type="number" min="0" bind:value={editing.tpm} /></label>
+        <label class="field">Daily budget, USD<input class="input" type="number" min="0" step="any" bind:value={editing.daily_budget_usd} /></label>
+        <label class="field">Monthly budget, USD<input class="input" type="number" min="0" step="any" bind:value={editing.monthly_budget_usd} /></label>
+      </div>
+      <p class="faint small" style="margin:-6px 0 0">Zero means no limit.</p>
+      <label class="field">When a budget is spent
+        <select class="input" bind:value={editing.budget_mode}>
+          <option value="hard">Refuse requests</option>
+          <option value="soft">Allow, with a warning header</option>
+        </select>
+      </label>
+      <label class="field">Expires <span class="hint">Optional</span><input class="input" type="datetime-local" bind:value={editing.expires_at} /></label>
+      <label class="check"><input type="checkbox" bind:checked={editing.disabled} />Disabled</label>
+      <div class="row">
+        <button class="btn primary" disabled={busy}>{editing.mode === 'create' ? 'Create key' : 'Save changes'}</button>
+        <button type="button" class="btn" onclick={() => (editing = null)}>Cancel</button>
+      </div>
     </div>
   </form>
 {/if}
 
 <style>
-  .between { justify-content: space-between; }
-  section { margin: 12px 0 16px; }
-  .secret { border-color: var(--status-good); }
-  .key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; }
-  .dismiss { margin-top: 10px; }
-  .spend { display: flex; flex-direction: column; gap: 6px; min-width: 190px; }
-  .nowrap { white-space: nowrap; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
-  .actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 150px; }
-  .actions button { padding: 3px 8px; }
-  .backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.25); z-index: 20; }
-  .panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); overflow-y: auto; z-index: 21; border-radius: 0; display: flex; flex-direction: column; gap: 12px; }
-  .field span { font-size: 11px; }
+  .secret { padding: 14px 16px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; border-left: 3px solid var(--status-good); }
+  .secret p { margin: 0; }
+  .secret-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .key { font-family: var(--mono); font-size: 12.5px; background: var(--page); border: 1px solid var(--border-strong); padding: 5px 8px; border-radius: var(--radius); overflow-wrap: anywhere; color: var(--text-strong); }
+  .name { font-weight: 600; color: var(--text-strong); }
+  td { padding-top: 8px; padding-bottom: 8px; }
+  .tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+  .spend { display: flex; flex-direction: column; gap: 8px; min-width: 190px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .check { display: flex; gap: 6px; align-items: center; }
 </style>

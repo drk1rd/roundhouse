@@ -234,7 +234,7 @@ func DisplayPrefix(key string) string {
 	if len(key) <= n {
 		return key
 	}
-	return key[:n] + "…"
+	return key[:n] + "..."
 }
 
 // Match is a glob where '*' matches any run of characters, including '/'.

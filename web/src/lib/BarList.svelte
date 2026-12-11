@@ -7,8 +7,8 @@
   let { rows = [], format = String, color = 'var(--series-1)', details = () => [], ariaLabel = '' } = $props()
 
   let width = $state(400)
-  const rowH = 28
-  const barH = 14
+  const rowH = 32
+  const barH = 12
   const labelW = 140
   const valueW = 64
   let hover = $state(-1)
@@ -49,8 +49,8 @@
 <style>
   .wrap { position: relative; width: 100%; }
   svg { display: block; overflow: visible; }
-  .label { fill: var(--text-primary); font-size: 12px; }
-  .value { fill: var(--text-secondary); font-size: 12px; }
+  .label { fill: var(--text-primary); font-size: 12.5px; }
+  .value { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
   .base { stroke: var(--axis); }
   .dim { opacity: 0.55; }
   rect[tabindex]:focus { outline: none; }

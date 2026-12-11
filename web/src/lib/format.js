@@ -4,12 +4,12 @@ const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFracti
 const full = new Intl.NumberFormat('en')
 
 export function num(n) {
-  if (n == null || Number.isNaN(n)) return '–'
+  if (n == null || Number.isNaN(n)) return '-'
   return Math.abs(n) < 10000 ? full.format(Math.round(n)) : compact.format(n)
 }
 
 export function usd(n) {
-  if (n == null || Number.isNaN(n)) return '–'
+  if (n == null || Number.isNaN(n)) return '-'
   if (n === 0) return '$0'
   const a = Math.abs(n)
   if (a >= 1000) return '$' + compact.format(n)
@@ -19,14 +19,15 @@ export function usd(n) {
 }
 
 export function pct(n) {
-  if (n == null || Number.isNaN(n)) return '–'
+  if (n == null || Number.isNaN(n)) return '-'
   if (n === 0) return '0%'
   if (n < 0.001) return '<0.1%'
   return (n * 100).toFixed(n < 0.1 ? 1 : 0) + '%'
 }
 
 export function ms(n) {
-  if (n == null || Number.isNaN(n) || n === 0) return '–'
+  if (n == null || Number.isNaN(n)) return '-'
+  if (n < 1) return '<1 ms'
   return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + ' s' : Math.round(n) + ' ms'
 }
 

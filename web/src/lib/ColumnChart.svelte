@@ -6,10 +6,10 @@
   import Tooltip from './Tooltip.svelte'
 
   /** @type {{ points: {label: string, values: number[]}[], series: {name: string, color: string}[], format: (n:number)=>string, height?: number }} */
-  let { points = [], series = [], format = String, height = 220, ariaLabel = '' } = $props()
+  let { points = [], series = [], format = String, height = 220, ariaLabel = '', partialLast = false } = $props()
 
   let width = $state(600)
-  const pad = { top: 12, right: 8, bottom: 26, left: 52 }
+  const pad = { top: 14, right: 8, bottom: 26, left: 52 }
   let hover = $state(-1)
 
   let totals = $derived(points.map((p) => p.values.reduce((a, b) => a + b, 0)))
@@ -51,9 +51,9 @@
     {#each points as p, i}
       {#each segments(i) as seg}
         {#if seg.isTop}
-          <path d={columnPath(seg.x, seg.yTop, colW, seg.h)} fill={series[seg.s].color} class:dim={hover >= 0 && hover !== i} />
+          <path d={columnPath(seg.x, seg.yTop, colW, seg.h)} fill={series[seg.s].color} class:dim={(hover >= 0 && hover !== i) || (partialLast && i === points.length - 1 && hover !== i)} />
         {:else}
-          <rect x={seg.x} y={seg.yTop} width={colW} height={Math.max(0, seg.h)} fill={series[seg.s].color} class:dim={hover >= 0 && hover !== i} />
+          <rect x={seg.x} y={seg.yTop} width={colW} height={Math.max(0, seg.h)} fill={series[seg.s].color} class:dim={(hover >= 0 && hover !== i) || (partialLast && i === points.length - 1 && hover !== i)} />
         {/if}
       {/each}
       {#if i % every === 0}
@@ -85,7 +85,7 @@
   svg { display: block; overflow: visible; }
   .grid { stroke: var(--grid); stroke-width: 1; }
   .base { stroke: var(--axis); stroke-width: 1; }
-  .tick { fill: var(--text-secondary); font-size: 11px; }
+  .tick { fill: var(--text-tertiary); font-size: 11px; font-variant-numeric: tabular-nums; }
   .dim { opacity: 0.55; }
   path, rect { transition: opacity 0.12s; }
   rect[tabindex]:focus { outline: none; }

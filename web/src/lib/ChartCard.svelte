@@ -6,42 +6,50 @@
 </script>
 
 <section class="card" class:loading>
-  <header>
+  <div class="card-head">
     <div>
       <h2>{title}</h2>
-      {#if subtitle}<div class="muted small">{subtitle}</div>{/if}
+      {#if subtitle}<div class="card-sub">{subtitle}</div>{/if}
     </div>
-    <button class="toggle small" onclick={() => (table = !table)} aria-pressed={table}>
-      {table ? 'Chart' : 'Table'}
-    </button>
-  </header>
-  {#if legend.length > 1 && !table}
-    <ul class="legend">
-      {#each legend as l}<li><span class="sw" style:background={l.color}></span>{l.name}</li>{/each}
-    </ul>
-  {/if}
-  {#if empty}
-    <p class="muted">No data for this period.</p>
-  {:else if table}
-    <div class="table-wrap">
-      <table>
-        <thead><tr>{#each columns as c}<th class:r={c.right}>{c.label}</th>{/each}</tr></thead>
-        <tbody>
-          {#each rows as r}
-            <tr>{#each columns as c}<td class:r={c.right} class:num={c.right}>{c.get(r)}</td>{/each}</tr>
-          {/each}
-        </tbody>
-      </table>
+    <div class="row">
+      {#if legend.length > 1 && !table}
+        <ul class="legend">
+          {#each legend as l}<li><span class="sw" style:background={l.color}></span>{l.name}</li>{/each}
+        </ul>
+      {/if}
+      <div class="segmented" role="group" aria-label="View">
+        <button type="button" aria-pressed={!table} onclick={() => (table = false)}>Chart</button>
+        <button type="button" aria-pressed={table} onclick={() => (table = true)}>Table</button>
+      </div>
     </div>
-  {:else}
-    {@render children()}
-  {/if}
+  </div>
+  <div class="body">
+    {#if empty}
+      <div class="empty">No data for this period.</div>
+    {:else if table}
+      <div class="table-wrap scroll">
+        <table>
+          <thead><tr>{#each columns as c}<th class:r={c.right}>{c.label}</th>{/each}</tr></thead>
+          <tbody>
+            {#each rows as r}
+              <tr>{#each columns as c}<td class:r={c.right}>{c.get(r)}</td>{/each}</tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {:else}
+      {@render children()}
+    {/if}
+  </div>
 </section>
 
 <style>
-  header { display: flex; justify-content: space-between; align-items: start; margin-bottom: 12px; gap: 8px; }
-  .toggle { padding: 3px 8px; }
-  .legend { list-style: none; display: flex; gap: 14px; padding: 0; margin: -4px 0 8px; font-size: 12px; color: var(--text-secondary); }
+  .body { padding: 12px 14px 12px; }
+  .scroll { max-height: 300px; overflow-y: auto; margin: -12px -14px -12px; }
+  h2 { display: inline; }
+  .card-sub { display: inline; margin-left: 8px; }
+  .legend { list-style: none; display: flex; gap: 12px; padding: 0; margin: 0 6px 0 0; font-size: 12px; color: var(--text-secondary); }
   .legend li { display: flex; align-items: center; gap: 6px; }
-  .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .segmented button { height: 22px; padding: 0 8px; font-size: 11.5px; }
 </style>

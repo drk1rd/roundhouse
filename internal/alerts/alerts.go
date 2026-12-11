@@ -175,7 +175,7 @@ func (n *Notifier) deliver(ctx context.Context, h Webhook, e Event) {
 	}
 }
 
-var icon = map[Severity]string{Info: ":white_check_mark:", Warning: ":warning:", Critical: ":rotating_light:"}
+var label = map[Severity]string{Info: "[RESOLVED]", Warning: "[WARNING]", Critical: "[CRITICAL]"}
 
 func payload(format string, e Event) []byte {
 	if format != "slack" {
@@ -186,14 +186,14 @@ func payload(format string, e Event) []byte {
 		return b
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s *%s*\n%s", icon[e.Severity], e.Title, e.Text)
+	fmt.Fprintf(&sb, "%s *%s*\n%s", label[e.Severity], e.Title, e.Text)
 	keys := make([]string, 0, len(e.Fields))
 	for k := range e.Fields {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		fmt.Fprintf(&sb, "\n• %s: %s", k, e.Fields[k])
+		fmt.Fprintf(&sb, "\n- %s: %s", k, e.Fields[k])
 	}
 	b, _ := json.Marshal(map[string]string{"text": sb.String()})
 	return b

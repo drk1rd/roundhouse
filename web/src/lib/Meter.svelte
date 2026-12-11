@@ -14,8 +14,9 @@
 
 <style>
   .meter { min-width: 150px; }
-  .text { display: flex; justify-content: space-between; gap: 8px; color: var(--text-secondary); }
-  .track { height: 6px; border-radius: 3px; background: var(--series-1-wash); overflow: hidden; margin-top: 3px; }
+  .text { display: flex; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: 12px; }
+  .text .num { color: var(--text-primary); }
+  .track { height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; margin-top: 5px; }
   .fill { height: 100%; border-radius: 3px; }
   .ok { background: var(--series-1); }
   .warning { background: var(--status-warning); }

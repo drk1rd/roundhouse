@@ -149,7 +149,7 @@ func containsAny(s string, subs ...string) bool {
 func truncate(s string) string {
 	const max = 1000
 	if len(s) > max {
-		return s[:max] + "…"
+		return s[:max] + "..."
 	}
 	return s
 }

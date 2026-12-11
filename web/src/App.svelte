@@ -1,33 +1,48 @@
 <script>
   import { api, getToken, setToken, clearToken, setUnauthorizedHandler } from './lib/api.js'
+  import Icon from './lib/Icon.svelte'
+  import Logo from './lib/Logo.svelte'
   import Overview from './pages/Overview.svelte'
   import Usage from './pages/Usage.svelte'
   import Requests from './pages/Requests.svelte'
   import Providers from './pages/Providers.svelte'
   import Keys from './pages/Keys.svelte'
 
-  const pages = [
-    ['overview', 'Overview', Overview],
-    ['usage', 'Usage', Usage],
-    ['requests', 'Requests', Requests],
-    ['providers', 'Providers', Providers],
-    ['keys', 'Keys', Keys],
+  const nav = [
+    { group: 'Monitoring', items: [['overview', 'Overview', Overview], ['usage', 'Usage and cost', Usage], ['requests', 'Request log', Requests], ['providers', 'Provider health', Providers]] },
+    { group: 'Access', items: [['keys', 'API keys', Keys]] },
   ]
+  const pages = nav.flatMap((g) => g.items)
 
   let authed = $state(!!getToken())
   let tokenInput = $state('')
   let loginError = $state('')
   let checking = $state(false)
+  let health = $state({ version: '', ready: null, database: '', redis: '' })
   let route = $state(parse(location.hash))
 
   function parse(h) {
     const [page, ...rest] = h.replace(/^#\/?/, '').split('/')
     return { page: pages.some((p) => p[0] === page) ? page : 'overview', arg: decodeURIComponent(rest.join('/')) }
   }
+  async function checkHealth() {
+    try {
+      const [h, r] = await Promise.all([fetch('/healthz').then((x) => x.json()), fetch('/readyz')])
+      const rd = await r.json()
+      health = { version: h.version, ready: r.ok, database: rd.database, redis: rd.redis }
+    } catch {
+      health = { ...health, ready: false }
+    }
+  }
   $effect(() => {
     const on = () => (route = parse(location.hash))
     addEventListener('hashchange', on)
-    return () => removeEventListener('hashchange', on)
+    checkHealth()
+    const t = setInterval(checkHealth, 30000)
+    return () => {
+      removeEventListener('hashchange', on)
+      clearInterval(t)
+    }
   })
   setUnauthorizedHandler(() => {
     clearToken()
@@ -54,57 +69,98 @@
     clearToken()
     authed = false
   }
-  let Current = $derived(pages.find((p) => p[0] === route.page)[2])
+  let current = $derived(pages.find((p) => p[0] === route.page))
+  let Current = $derived(current[2])
+  let dbState = $derived(health.database === 'ok' ? 'good' : health.database === 'unreachable' ? 'critical' : 'neutral')
 </script>
 
 {#if !authed}
   <main class="login">
-    <form class="card" onsubmit={login}>
-      <h1>Roundhouse</h1>
-      <p class="muted">Sign in with the gateway's admin token (<code>server.admin_token</code>).</p>
-      <label class="field">
-        Admin token
-        <input type="password" bind:value={tokenInput} autocomplete="current-password" required />
-      </label>
-      {#if loginError}<div class="error-box" role="alert">{loginError}</div>{/if}
-      <button class="primary" disabled={checking || !tokenInput}>{checking ? 'Checking…' : 'Sign in'}</button>
-      <p class="muted small">The token is kept in this browser tab only and is cleared when you close it.</p>
+    <form onsubmit={login}>
+      <div class="brand-lg"><Logo size={22} /><span>Roundhouse</span></div>
+      <div class="box">
+        <h1>Sign in to the console</h1>
+        <p class="faint">Enter this gateway's admin token (<code>server.admin_token</code>).</p>
+        <label class="field">
+          Admin token
+          <input class="input" type="password" bind:value={tokenInput} autocomplete="current-password" required />
+        </label>
+        {#if loginError}<div class="error-box" role="alert">{loginError}</div>{/if}
+        <button class="btn primary wide" disabled={checking || !tokenInput}>{checking ? 'Checking' : 'Sign in'}</button>
+      </div>
+      <p class="faint small center">The token is kept in this browser tab only.</p>
     </form>
   </main>
 {:else}
   <div class="shell">
-    <nav>
-      <div class="brand">Roundhouse</div>
-      {#each pages as [id, label]}
-        <a href="#/{id}" class:active={route.page === id} aria-current={route.page === id ? 'page' : undefined}>{label}</a>
-      {/each}
+    <header class="top">
+      <a class="brand" href="#/overview"><Logo size={18} /><span>Roundhouse</span></a>
+      <span class="sep">/</span>
+      <span class="crumb">{current[1]}</span>
       <div class="spacer"></div>
-      <button class="link" onclick={logout}>Sign out</button>
-    </nav>
+      <span class="status {health.ready === false ? 'critical' : health.ready ? 'good' : 'neutral'} small">Gateway {health.ready === false ? 'unreachable' : 'ready'}</span>
+      <span class="status {dbState} small">Database {health.database === 'not_configured' ? 'not configured' : health.database || '...'}</span>
+      {#if health.redis && health.redis !== 'not_configured'}<span class="status {health.redis === 'ok' ? 'good' : 'critical'} small">Redis {health.redis}</span>{/if}
+      {#if health.version}<span class="faint small mono">{health.version}</span>{/if}
+      <button class="btn ghost sm" onclick={logout}><Icon name="signout" size={13} />Sign out</button>
+    </header>
+    <aside>
+      <nav aria-label="Main">
+        {#each nav as g}
+          <div class="group">{g.group}</div>
+          {#each g.items as [id, label]}
+            <a href="#/{id}" class:active={route.page === id} aria-current={route.page === id ? 'page' : undefined}>
+              <Icon name={id} size={15} />{label}
+            </a>
+          {/each}
+        {/each}
+      </nav>
+    </aside>
     <main>
-      {#key route.page}
-        <Current arg={route.arg} />
-      {/key}
+      <div class="content">
+        {#key route.page}
+          <Current arg={route.arg} />
+        {/key}
+      </div>
     </main>
   </div>
 {/if}
 
 <style>
-  .login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
-  .login form { width: min(400px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 24px; }
-  .shell { display: grid; grid-template-columns: 190px 1fr; min-height: 100vh; }
-  nav { display: flex; flex-direction: column; gap: 2px; padding: 18px 12px; border-right: 1px solid var(--border); background: var(--surface-1); position: sticky; top: 0; height: 100vh; }
-  .brand { font-weight: 700; font-size: 16px; padding: 0 10px 14px; }
-  nav a { color: var(--text-primary); text-decoration: none; padding: 7px 10px; border-radius: 6px; }
-  nav a:hover { background: var(--surface-2); }
-  nav a.active { background: var(--surface-2); font-weight: 600; }
+  .login { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+  .login form { width: min(360px, 100%); display: flex; flex-direction: column; gap: 16px; }
+  .box { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+  .box p { margin: -8px 0 0; font-size: 12.5px; }
+  .brand-lg { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 15px; color: var(--text-strong); justify-content: center; }
+  .wide { width: 100%; justify-content: center; height: 32px; }
+  .center { text-align: center; margin: 0; }
+
+  .shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); min-height: 100vh; }
+  .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border); background: var(--surface-1); position: sticky; top: 0; z-index: 10; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-strong); font-size: 13.5px; }
+  .brand:hover { text-decoration: none; }
+  .sep { color: var(--border-strong); }
+  .crumb { color: var(--text-secondary); }
   .spacer { flex: 1; }
-  .link { border: none; background: none; text-align: left; color: var(--text-secondary); }
-  main { padding: 22px 26px 40px; min-width: 0; }
+  aside { border-right: 1px solid var(--border); background: var(--surface-1); padding: 8px 0; position: sticky; top: 44px; height: calc(100vh - 44px); overflow-y: auto; }
+  nav { display: flex; flex-direction: column; }
+  .group { font-size: 11px; font-weight: 500; color: var(--text-tertiary); padding: 12px 16px 4px; }
+  nav a { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 16px; color: var(--text-secondary); font-size: 12.5px; border-left: 2px solid transparent; }
+  nav a:hover { background: var(--hover); color: var(--text-primary); text-decoration: none; }
+  nav a.active { background: var(--accent-soft); color: var(--text-strong); border-left-color: var(--accent); }
+  nav a.active :global(svg) { color: var(--accent-text); }
+  main { min-width: 0; }
+  .content { padding: 18px 20px 40px; max-width: 1480px; }
+  @media (max-width: 900px) {
+    .top .status, .top .mono { display: none; }
+  }
   @media (max-width: 760px) {
-    .shell { grid-template-columns: 1fr; }
-    nav { flex-direction: row; height: auto; position: static; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 8px; }
-    .brand { padding: 7px 10px; }
-    .spacer { display: none; }
+    .shell { grid-template-columns: 1fr; grid-template-rows: 44px auto minmax(0, 1fr); }
+    aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: 0; overflow-x: auto; }
+    nav { flex-direction: row; }
+    .group { display: none; }
+    nav a { border-left: 0; border-bottom: 2px solid transparent; height: 38px; padding: 0 12px; white-space: nowrap; }
+    nav a.active { border-bottom-color: var(--accent); }
+    .content { padding: 14px 12px 32px; }
   }
 </style>
