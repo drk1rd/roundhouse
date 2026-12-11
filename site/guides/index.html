@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM gateway guides: failover, Claude Code, costs, local models</title>
+<meta name="description" content="Guides for running LLM traffic through Roundhouse: provider failover, Claude Code through a gateway, cost tracking and budgets, and Ollama or vLLM.">
+<link rel="canonical" href="https://roundhouse.drk1rd.com/guides/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Roundhouse">
+<meta property="og:title" content="LLM gateway guides: failover, Claude Code, costs, local models">
+<meta property="og:description" content="Guides for running LLM traffic through Roundhouse: provider failover, Claude Code through a gateway, cost tracking and budgets, and Ollama or vLLM.">
+<meta property="og:url" content="https://roundhouse.drk1rd.com/guides/">
+<meta property="og:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="LLM gateway guides: failover, Claude Code, costs, local models">
+<meta name="twitter:description" content="Guides for running LLM traffic through Roundhouse: provider failover, Claude Code through a gateway, cost tracking and budgets, and Ollama or vLLM.">
+<meta name="twitter:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta name="theme-color" content="#0b0d0f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/page.css">
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"CollectionPage","about":{"@type":"SoftwareApplication","applicationCategory":"DeveloperApplication","name":"Roundhouse","operatingSystem":"Linux, macOS, Windows","url":"https://roundhouse.drk1rd.com/"},"author":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"dateModified":"2026-12-11","description":"Guides for running LLM traffic through Roundhouse: provider failover, Claude Code through a gateway, cost tracking and budgets, and Ollama or vLLM.","image":"https://roundhouse.drk1rd.com/assets/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"name":"LLM gateway guides: failover, Claude Code, costs, local models","publisher":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"url":"https://roundhouse.drk1rd.com/guides/"},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/","name":"Roundhouse","position":1},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/guides/","name":"Guides","position":2}]}]</script>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hd" id="hd"><header>
+  <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg><span class="wm">Roundhouse</span></a>
+  <nav aria-label="Site"><a href="/docs/">Docs</a><a href="/guides/" aria-current="true">Guides</a><a href="/compare/">Compare</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <span class="spacer"></span>
+  <a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</header></div>
+<div class="wrap">
+
+<main id="main">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Roundhouse</a><span aria-hidden="true">/</span><a href="/guides/">Guides</a></nav>
+<article class="prose">
+<h1 id="guides">Guides</h1>
+<p>Each guide solves one problem with a working configuration you can copy.
+For every setting, see the <a href="/docs/configuration/">configuration reference</a>.</p>
+<div class="cards"><a class="card" href="/guides/claude-code/"><b>Claude Code through a gateway</b><span>Point Claude Code at a self-hosted gateway with ANTHROPIC_BASE_URL, give each developer their own key and budget, and fail over from Anthropic to Bedrock or OpenRouter.</span></a><a class="card" href="/guides/llm-failover/"><b>LLM failover across keys, models and providers</b><span>How to fail over LLM requests across API keys, models and providers: rate limits, outages, bad keys, long prompts, circuit breakers, hedged requests and retry budgets.</span></a><a class="card" href="/guides/cost-tracking/"><b>Cost tracking and budgets per application</b><span>Track LLM spend per application, team and customer with a self-hosted gateway: one key each, rate limits, daily and monthly budgets, spend alerts and forecasts.</span></a><a class="card" href="/guides/self-hosted-models/"><b>Ollama and vLLM behind a gateway</b><span>Serve self-hosted models from Ollama, vLLM or LM Studio through one OpenAI-compatible endpoint, with per-application keys and automatic fallback to a cloud provider.</span></a></div>
+
+</article>
+
+
+</main>
+
+</div>
+<footer class="ft"><div class="in">
+  <div><a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a><p>The open-source LLM gateway, written in Go. Apache-2.0, with nothing held back for a paid tier.</p></div>
+  <div><b>Docs</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a></div>
+  <div><b>Guides</b><a href="/guides/claude-code/">Claude Code through a gateway</a><a href="/guides/llm-failover/">LLM failover</a><a href="/guides/cost-tracking/">Cost tracking and budgets</a><a href="/guides/self-hosted-models/">Ollama and vLLM</a></div>
+  <div><b>Compare</b><a href="/compare/litellm/">LiteLLM alternative</a><a href="/compare/portkey/">Portkey alternative</a><a href="/compare/bifrost/">Bifrost alternative</a><a href="/compare/kong/">Kong AI Gateway alternative</a></div>
+  <div><b>Project</b><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
+</div></footer>
+<script>
+{const hd=document.getElementById('hd'),root=document.documentElement
+const s=()=>hd.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',s,{passive:true});s()
+document.getElementById('theme').addEventListener('click',()=>{const d=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=d?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch(e){}})
+document.querySelectorAll('.prose pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.onclick=()=>navigator.clipboard.writeText(p.innerText).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});p.append(b)})}
+</script>
+</body>
+</html>

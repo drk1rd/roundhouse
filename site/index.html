@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roundhouse: open-source, self-hosted LLM gateway written in Go</title>
 <meta name="claude:search" content="The website of Roundhouse, an open-source self-hosted LLM gateway written in Go, with a table comparing it with LiteLLM, Bifrost, Portkey and Kong, and a FAQ. A drawn railway turntable that visitors can play with: closing a provider's track sends the next request down another one, with a live log of the attempts. Below are the failover rules, the three ways an application connects, what the gateway records, a gallery of console screenshots, measured overhead, install commands for the v0.2.1 release and links to the documentation.">
-<meta name="description" content="Roundhouse is an open-source, self-hosted LLM gateway and AI gateway written in Go. One OpenAI- and Anthropic-compatible endpoint for every provider, with failover, hedged requests, per-application keys and budgets, an MCP gateway, guardrails, single sign-on and cost tracking. Free, Apache-2.0.">
+<meta name="description" content="Roundhouse is an open-source, self-hosted LLM gateway in Go: one OpenAI- and Anthropic-compatible endpoint with failover, budgets, an MCP gateway, guardrails and SSO.">
 <link rel="canonical" href="https://roundhouse.drk1rd.com/">
 <meta property="og:title" content="Roundhouse: the open-source LLM gateway with failover that holds">
 <meta property="og:site_name" content="Roundhouse">
@@ -26,10 +26,12 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Roundhouse","alternateName":"Roundhouse LLM gateway","description":"Roundhouse is an open-source, self-hosted LLM gateway and AI gateway written in Go. One OpenAI- and Anthropic-compatible endpoint for every provider, with failover, hedged requests, per-application keys and budgets, an MCP gateway, guardrails, single sign-on and cost tracking. Free, Apache-2.0.","url":"https://roundhouse.drk1rd.com/","applicationCategory":"DeveloperApplication","applicationSubCategory":"LLM gateway","operatingSystem":"Linux, macOS, Windows, Docker, Kubernetes","softwareVersion":"0.2.1","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/drk1rd/roundhouse/releases","codeRepository":"https://github.com/drk1rd/roundhouse","programmingLanguage":"Go","image":"https://roundhouse.drk1rd.com/assets/overview.jpg","featureList":["OpenAI- and Anthropic-compatible endpoint for every provider","Failover across keys, models and providers","Hedged requests and retry budgets","Adaptive, latency and cost routing","Per-application keys, limits and budgets","Teams, customers and tiers","MCP gateway","Guardrails: moderation, PII, LLM judge, webhooks","Single sign-on with roles and an audit log","Semantic cache","Prompt templates and canaries","Shadow traffic and feedback","Spend forecasts and alerts","Helm chart"]}</script>
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"WebSite","name":"Roundhouse","alternateName":"Roundhouse LLM gateway","url":"https://roundhouse.drk1rd.com/","inLanguage":"en"},{"@context":"https://schema.org","@type":"Organization","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/","logo":"https://roundhouse.drk1rd.com/icon-512.png","sameAs":["https://github.com/drk1rd/roundhouse"]},{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Roundhouse","codeRepository":"https://github.com/drk1rd/roundhouse","programmingLanguage":"Go","license":"https://www.apache.org/licenses/LICENSE-2.0","runtimePlatform":"Linux, macOS, Windows, Docker, Kubernetes"}]</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is Roundhouse?","acceptedAnswer":{"@type":"Answer","text":"Roundhouse is a self-hosted LLM gateway: your applications call one OpenAI- or Anthropic-compatible endpoint, and Roundhouse holds the provider keys, sends each request to a provider that is working, enforces each application's limits and budgets, and records what every application used and spent."}},{"@type":"Question","name":"Is Roundhouse free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Roundhouse is open source under the Apache-2.0 license, and every feature is in it: single sign-on, roles, the audit log, guardrails, the MCP gateway, teams and budgets. There is no paid tier."}},{"@type":"Question","name":"How is Roundhouse different from LiteLLM, Bifrost or Portkey?","acceptedAnswer":{"@type":"Answer","text":"Roundhouse is a single signed Go binary on Postgres. Its failover handles each kind of error differently (rate-limited keys rest, rejected keys are parked and probed, prompts too long for a model go to a larger one), it can hedge slow requests and cap retries with a budget, and features others sell separately, such as SSO, roles and the audit log, are free."}},{"@type":"Question","name":"Does Roundhouse work with Claude Code and the OpenAI SDKs?","acceptedAnswer":{"@type":"Answer","text":"Yes. Point the OpenAI SDKs at https://your-gateway/v1 with an application key, and Claude Code at the gateway with ANTHROPIC_BASE_URL. Any provider can answer either format."}},{"@type":"Question","name":"Which providers does Roundhouse support?","acceptedAnswer":{"@type":"Answer","text":"OpenAI, Anthropic, Azure OpenAI, Amazon Bedrock, Google Vertex AI and Gemini, OpenRouter, Mistral, Cohere, Groq, Together, Fireworks, DeepSeek, xAI, Cerebras, Perplexity, Hugging Face, and self-hosted vLLM, Ollama and LM Studio: anything with an OpenAI-compatible API."}},{"@type":"Question","name":"How much latency does Roundhouse add?","acceptedAnswer":{"@type":"Answer","text":"About 0.26 ms at the median for a normal request and 0.67 ms for a stream, measured with a reproducible benchmark that anyone can run against any gateway."}},{"@type":"Question","name":"Does Roundhouse need a database?","acceptedAnswer":{"@type":"Answer","text":"Postgres is needed for usage history, the console's runtime settings and most team features. Without it, Roundhouse still routes, fails over and enforces limits from its config file. Redis is optional, for sharing limits between several instances."}}]}</script>
 <script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
@@ -71,6 +73,7 @@ nav a:hover{color:var(--ink)}
 .theme{width:32px;height:30px;display:grid;place-items:center;border:1px solid var(--rule);border-radius:2px;background:none;color:var(--ink);cursor:pointer;padding:0}
 .tools{display:flex;gap:8px;align-items:center}
 .theme svg{width:15px;height:15px}
+.kicker{display:flex;align-items:center;gap:9px;font:500 13px/1 "JetBrains Mono",ui-monospace,monospace;color:var(--soft);text-transform:uppercase;letter-spacing:.06em;margin-bottom:18px}.kicker i{width:8px;height:8px;border-radius:50%;background:var(--red)}
 .top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:48px;align-items:end;padding-top:clamp(20px,3vw,40px);padding-bottom:clamp(24px,3vw,40px)}
 .lead{font-size:18px;color:var(--soft);max-width:34em}
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
@@ -187,6 +190,7 @@ footer div{display:flex;gap:20px;flex-wrap:wrap}
 .c.f i{background:var(--green)}.c.p i{background:#d4a017}.c.h i{background:linear-gradient(90deg,var(--green) 50%,#d4a017 50%)}
 .c.n{color:var(--soft)}.c.n i{background:none;border:1.5px solid var(--rule)}
 .c.t{color:var(--soft);font-variant-numeric:tabular-nums}
+.vs{margin-top:18px;display:flex;flex-wrap:wrap;gap:8px 18px;font-size:15px;color:var(--soft)}.vs a{color:var(--ink);font-weight:500}
 .note{margin-top:16px;font-size:13.5px;color:var(--soft);max-width:60em;line-height:1.7}
 .note .c{white-space:nowrap;color:var(--ink)}
 .faq{display:grid;grid-template-columns:minmax(0,.6fr) minmax(0,1.4fr);gap:56px;align-items:start}
@@ -208,7 +212,7 @@ footer div{display:flex;gap:20px;flex-wrap:wrap}
 <div class="hd" id="hd">
 <header>
   <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a>
-  <nav><a href="#failover">Failover</a><a href="#features">Features</a><a href="#compare">Compare</a><a href="#console">Console</a><a href="#run">Run it</a><a href="#docs">Docs</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <nav><a href="#failover">Failover</a><a href="#features">Features</a><a href="#compare">Compare</a><a href="#console">Console</a><a href="#run">Run it</a><a href="/docs/">Docs</a><a href="/guides/">Guides</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
   <span class="spacer"></span>
   <span class="tools"><a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
   <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button></span>
@@ -216,7 +220,7 @@ footer div{display:flex;gap:20px;flex-wrap:wrap}
 </div>
 
 <section class="band top in">
-  <h1>Every LLM call your applications make, through one gateway.</h1>
+  <div><p class="kicker"><i></i>Open-source LLM gateway &middot; Go &middot; Apache-2.0</p><h1>Every LLM call your applications make, through one gateway.</h1></div>
   <div>
     <p class="lead">Roundhouse is a self-hosted gateway written in Go. Your applications call one OpenAI- or Anthropic-compatible endpoint. Roundhouse holds the provider keys, sends each request down a track that is working, and records what every application used and spent.</p>
     <div class="acts"><a class="btn solid" href="#run">Install v0.2.1</a><a class="btn" href="https://github.com/drk1rd/roundhouse">Source on GitHub</a></div>
@@ -324,16 +328,16 @@ X-Gateway-Attempts: 3
     <h2>The console shows what happened to every request.</h2>
     <div class="console">
       <figure style="margin:0">
-        <a id="shotlink" href="assets/request-detail.jpg" title="Open full size"><img class="shot" id="shot" src="assets/request-detail.jpg" width="1800" height="1125" alt="Request log with a request open: two failed attempts on anthropic, a successful one on bedrock-us, and the stored conversation." loading="lazy"></a>
+        <a id="shotlink" href="assets/request-detail.webp" title="Open full size"><img class="shot" id="shot" src="assets/request-detail.webp" width="1800" height="1125" alt="Request log with a request open: two failed attempts on anthropic, a successful one on bedrock-us, and the stored conversation." loading="lazy"></a>
         <figcaption class="shotcap" id="shotcap">A request that failed over: each attempt, why it failed, and the stored conversation.</figcaption>
       </figure>
       <ul class="pages" id="pages">
-        <li><button type="button" aria-pressed="false" data-src="assets/overview.jpg" data-alt="Overview: spend, requests, error rate, fallback rate, latency and tokens against the previous period, charts by day, and recent failovers." data-cap="Spend, requests, errors and fallbacks against the previous period, and the failovers that just happened."><b>Overview</b><span>How the last day, week or month went</span></button></li>
-        <li><button type="button" aria-pressed="false" data-src="assets/usage.jpg" data-alt="Usage and cost table grouped by application and model, with requests, errors, fallbacks, cache hits, tokens, spend and latency." data-cap="Group by application, model, provider, hour or day, split by tag, and export to CSV."><b>Usage and cost</b><span>Who used what, and what it cost</span></button></li>
-        <li><button type="button" aria-pressed="true" data-src="assets/request-detail.jpg" data-alt="Request log with a request open: two failed attempts on anthropic, a successful one on bedrock-us, and the stored conversation." data-cap="A request that failed over: each attempt, why it failed, and the stored conversation."><b>Request log</b><span>Every attempt of every request</span></button></li>
-        <li><button type="button" aria-pressed="false" data-src="assets/provider-health.jpg" data-alt="Provider health: four of five keys healthy, one cooling down after a rate limit, and an open circuit on anthropic waiting for a probe." data-cap="Each key's state and each model's circuit, live. A rate-limited key cools down; a failing model waits for a probe."><b>Provider health</b><span>Keys and circuits, live</span></button></li>
-        <li><button type="button" aria-pressed="false" data-src="assets/providers.jpg" data-alt="Adding a Mistral provider with two keys; the test shows one key accepted and one rejected." data-cap="Keys are tested before they are saved. A rejected key never reaches traffic."><b>Providers and models</b><span>Added while it runs, no restart</span></button></li>
-        <li><button type="button" aria-pressed="false" data-src="assets/connect.jpg" data-alt="The Connect panel for acme-corp offering the shared URL, a private URL with a key, or a private URL only." data-cap="Pick how an application connects. A private URL is shown once and only its hash is kept."><b>Applications</b><span>Keys, limits, budgets, private URLs</span></button></li>
+        <li><button type="button" aria-pressed="false" data-src="assets/overview.webp" data-alt="Overview: spend, requests, error rate, fallback rate, latency and tokens against the previous period, charts by day, and recent failovers." data-cap="Spend, requests, errors and fallbacks against the previous period, and the failovers that just happened."><b>Overview</b><span>How the last day, week or month went</span></button></li>
+        <li><button type="button" aria-pressed="false" data-src="assets/usage.webp" data-alt="Usage and cost table grouped by application and model, with requests, errors, fallbacks, cache hits, tokens, spend and latency." data-cap="Group by application, model, provider, hour or day, split by tag, and export to CSV."><b>Usage and cost</b><span>Who used what, and what it cost</span></button></li>
+        <li><button type="button" aria-pressed="true" data-src="assets/request-detail.webp" data-alt="Request log with a request open: two failed attempts on anthropic, a successful one on bedrock-us, and the stored conversation." data-cap="A request that failed over: each attempt, why it failed, and the stored conversation."><b>Request log</b><span>Every attempt of every request</span></button></li>
+        <li><button type="button" aria-pressed="false" data-src="assets/provider-health.webp" data-alt="Provider health: four of five keys healthy, one cooling down after a rate limit, and an open circuit on anthropic waiting for a probe." data-cap="Each key's state and each model's circuit, live. A rate-limited key cools down; a failing model waits for a probe."><b>Provider health</b><span>Keys and circuits, live</span></button></li>
+        <li><button type="button" aria-pressed="false" data-src="assets/providers.webp" data-alt="Adding a Mistral provider with two keys; the test shows one key accepted and one rejected." data-cap="Keys are tested before they are saved. A rejected key never reaches traffic."><b>Providers and models</b><span>Added while it runs, no restart</span></button></li>
+        <li><button type="button" aria-pressed="false" data-src="assets/connect.webp" data-alt="The Connect panel for acme-corp offering the shared URL, a private URL with a key, or a private URL only." data-cap="Pick how an application connects. A private URL is shown once and only its hash is kept."><b>Applications</b><span>Keys, limits, budgets, private URLs</span></button></li>
       </ul>
     </div>
   </div>
@@ -344,7 +348,7 @@ X-Gateway-Attempts: 3
     <div>
       <div class="big">0.26 ms</div>
       <h2 style="margin-top:12px">added at the median.</h2>
-      <p>Measured with 32 concurrent clients against an upstream that answers instantly, so the difference is the gateway alone. Streams add 0.67 ms. <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/benchmarks.md">Method and results</a>.</p>
+      <p>Measured with 32 concurrent clients against an upstream that answers instantly, so the difference is the gateway alone. Streams add 0.67 ms. <a href="/docs/benchmarks/">Method and results</a>.</p>
     </div>
     <div class="bars" role="img" aria-label="Latency of non-streaming requests at p50, p90 and p99, direct and through Roundhouse.">
       <div class="bar"><span>p50 direct</span><span class="track"><i style="width:17.8%"></i></span><span class="v">241 µs</span></div>
@@ -383,7 +387,8 @@ X-Gateway-Attempts: 3
         </tbody>
       </table>
     </div>
-    <p class="note"><span class="c f"><i></i>Free</span> in the open-source version. <span class="c p"><i></i>Paid tier</span>: an enterprise or hosted plan. <span class="c h"><i></i>Partly free</span>: some of it is paid. <span class="c n"><i></i>Not found</span> in the public documentation, which does not mean it cannot be done. Compiled from each project's documentation and pricing pages in December 2026; overhead figures are each project's own and were measured differently, so <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/benchmarks.md#comparing-gateways">measure them yourself</a> with the same harness. Something out of date? <a href="https://github.com/drk1rd/roundhouse/issues/new?title=Comparison%20table%20correction">Tell us</a>.</p>
+    <p class="note"><span class="c f"><i></i>Free</span> in the open-source version. <span class="c p"><i></i>Paid tier</span>: an enterprise or hosted plan. <span class="c h"><i></i>Partly free</span>: some of it is paid. <span class="c n"><i></i>Not found</span> in the public documentation, which does not mean it cannot be done. Compiled from each project's documentation and pricing pages in December 2026; overhead figures are each project's own and were measured differently, so <a href="/docs/benchmarks/#comparing-gateways">measure them yourself</a> with the same harness. Something out of date? <a href="https://github.com/drk1rd/roundhouse/issues/new?title=Comparison%20table%20correction">Tell us</a>.</p>
+    <p class="vs">One at a time: <a href="/compare/litellm/">Roundhouse vs LiteLLM</a><a href="/compare/portkey/">vs Portkey</a><a href="/compare/bifrost/">vs Bifrost</a><a href="/compare/kong/">vs Kong AI Gateway</a></p>
   </div>
 </section>
 
@@ -419,7 +424,7 @@ roundhouse serve -config roundhouse.yaml</pre>
         </div>
       </div>
       <div class="stage">
-        <div><span class="n">02</span><h3>Configure it</h3><p>With providers, models and applications managed in the console, this is the whole file. Every other setting is in the <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/configuration.md">configuration reference</a>.</p></div>
+        <div><span class="n">02</span><h3>Configure it</h3><p>With providers, models and applications managed in the console, this is the whole file. Every other setting is in the <a href="/docs/configuration/">configuration reference</a>.</p></div>
         <div class="code">
           <div class="codebar"><span class="lbl">roundhouse.yaml</span><button class="copy" type="button">Copy</button></div>
           <pre>server:
@@ -471,14 +476,24 @@ sha256sum --ignore-missing -c checksums.txt</pre>
   <div class="in">
     <h2>Documentation</h2>
     <div class="toc">
-      <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/configuration.md"><b>Configuration</b><span>Every setting and its default</span></a>
-      <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/providers.md"><b>Providers</b><span>Each provider type, format translation, Claude Code</span></a>
-      <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/api.md"><b>API</b><span>Endpoints, headers, errors, connecting applications, admin API</span></a>
-      <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/deployment.md"><b>Deployment</b><span>Docker, binaries, proxies, several instances, Kubernetes</span></a>
-      <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/operations.md"><b>Operations</b><span>Console, metrics, alerts, tracing, outages</span></a>
-      <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/architecture.md"><b>Architecture</b><span>The request path, strategies, failover, storage</span></a>
-      <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/migrating.md"><b>Moving services over</b><span>Switching existing services without code changes</span></a>
-      <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/roadmap.md"><b>Roadmap</b><span>What comes next</span></a>
+      <a href="/docs/configuration/"><b>Configuration</b><span>Every setting and its default</span></a>
+      <a href="/docs/providers/"><b>Providers</b><span>Each provider type, format translation, Claude Code</span></a>
+      <a href="/docs/api/"><b>API</b><span>Endpoints, headers, errors, connecting applications, admin API</span></a>
+      <a href="/docs/deployment/"><b>Deployment</b><span>Docker, binaries, proxies, several instances, Kubernetes</span></a>
+      <a href="/docs/operations/"><b>Operations</b><span>Console, metrics, alerts, tracing, outages</span></a>
+      <a href="/docs/architecture/"><b>Architecture</b><span>The request path, strategies, failover, storage</span></a>
+      <a href="/docs/migrating/"><b>Moving services over</b><span>Switching existing services without code changes</span></a>
+      <a href="/docs/mcp/"><b>MCP gateway</b><span>MCP servers behind one endpoint, tool access per application</span></a>
+      <a href="/docs/prompts/"><b>Prompts and experiments</b><span>Templates, canary releases, shadow traffic, feedback</span></a>
+      <a href="/docs/benchmarks/"><b>Benchmarks</b><span>Measured overhead, and a harness for any gateway</span></a>
+      <a href="/docs/roadmap/"><b>Roadmap</b><span>What comes next</span></a>
+    </div>
+    <h2 style="margin-top:48px">Guides</h2>
+    <div class="toc">
+      <a href="/guides/claude-code/"><b>Claude Code through a gateway</b><span>Keys and budgets per developer, failover to Bedrock and Vertex</span></a>
+      <a href="/guides/llm-failover/"><b>LLM failover</b><span>Rate limits, outages, bad keys, hedging and retry budgets</span></a>
+      <a href="/guides/cost-tracking/"><b>Cost tracking and budgets</b><span>Spend per application, team and customer, with forecasts</span></a>
+      <a href="/guides/self-hosted-models/"><b>Ollama and vLLM</b><span>Self-hosted models with fallback to a cloud provider</span></a>
     </div>
   </div>
 </section>
@@ -486,7 +501,7 @@ sha256sum --ignore-missing -c checksums.txt</pre>
 <section class="band">
   <footer class="in">
     <span>Roundhouse is open source under the Apache-2.0 license, with nothing held back for a paid tier.</span>
-    <div><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/issues">Issues</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
+    <div><a href="/docs/">Docs</a><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/issues">Issues</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
   </footer>
 </section>
 

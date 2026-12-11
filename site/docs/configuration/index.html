@@ -1,0 +1,819 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuration reference for the Roundhouse LLM gateway</title>
+<meta name="description" content="Every setting of the Roundhouse LLM gateway and its default: providers, models and failover, application keys, budgets, guardrails, caching, SSO and the audit log.">
+<link rel="canonical" href="https://roundhouse.drk1rd.com/docs/configuration/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Roundhouse">
+<meta property="og:title" content="Configuration reference for the Roundhouse LLM gateway">
+<meta property="og:description" content="Every setting of the Roundhouse LLM gateway and its default: providers, models and failover, application keys, budgets, guardrails, caching, SSO and the audit log.">
+<meta property="og:url" content="https://roundhouse.drk1rd.com/docs/configuration/">
+<meta property="og:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Configuration reference for the Roundhouse LLM gateway">
+<meta name="twitter:description" content="Every setting of the Roundhouse LLM gateway and its default: providers, models and failover, application keys, budgets, guardrails, caching, SSO and the audit log.">
+<meta name="twitter:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta name="theme-color" content="#0b0d0f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/page.css">
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"TechArticle","about":{"@type":"SoftwareApplication","applicationCategory":"DeveloperApplication","name":"Roundhouse","operatingSystem":"Linux, macOS, Windows","url":"https://roundhouse.drk1rd.com/"},"author":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"dateModified":"2026-12-11","description":"Every setting of the Roundhouse LLM gateway and its default: providers, models and failover, application keys, budgets, guardrails, caching, SSO and the audit log.","headline":"Configuration","image":"https://roundhouse.drk1rd.com/assets/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"name":"Configuration reference for the Roundhouse LLM gateway","publisher":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"url":"https://roundhouse.drk1rd.com/docs/configuration/"},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/","name":"Roundhouse","position":1},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/","name":"Docs","position":2},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/configuration/","name":"Configuration","position":3}]}]</script>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hd" id="hd"><header>
+  <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg><span class="wm">Roundhouse</span></a>
+  <nav aria-label="Site"><a href="/docs/" aria-current="true">Docs</a><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <span class="spacer"></span>
+  <a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</header></div>
+<div class="wrap withside withtoc">
+<aside class="side"><nav aria-label="Documentation"><b>Get started</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/" aria-current="page">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/migrating/">Moving services onto Roundhouse</a><b>Use it</b><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a><a href="/docs/prompts/">Prompts, shadow traffic and feedback</a><a href="/docs/operations/">Operations</a><b>How it works</b><a href="/docs/architecture/">Architecture</a><a href="/docs/benchmarks/">Benchmarks</a><a href="/docs/roadmap/">Roadmap</a></nav></aside>
+<main id="main">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Roundhouse</a><span aria-hidden="true">/</span><a href="/docs/">Docs</a><span aria-hidden="true">/</span><a href="/docs/configuration/">Configuration</a></nav>
+<article class="prose">
+<h1 id="configuration">Configuration</h1>
+<p>Roundhouse reads one YAML file, <code>roundhouse.yaml</code> by default. Set another
+path with <code>-config</code> or <code>ROUNDHOUSE_CONFIG</code>. The fully commented example is
+<a href="https://github.com/drk1rd/roundhouse/blob/main/roundhouse.example.yaml"><code>roundhouse.example.yaml</code></a>.</p>
+<pre><code class="language-bash">roundhouse check -config roundhouse.yaml   # validate without starting
+</code></pre>
+<h2 id="environment-variables">Environment variables<a class="anchor" href="#environment-variables" aria-label="Link to this section">#</a></h2>
+<p>Any value can reference the environment:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Syntax</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>${NAME}</code></td>
+<td>Required. A missing or empty variable stops startup, so a forgotten secret never becomes an empty key.</td>
+</tr>
+<tr>
+<td><code>${NAME:-default}</code></td>
+<td>Optional, with a default (which may be empty).</td>
+</tr>
+<tr>
+<td><code>$${</code></td>
+<td>A literal <code>${</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="secret-managers">Secret managers<a class="anchor" href="#secret-managers" aria-label="Link to this section">#</a></h3>
+<p>Any value can also come from a secret manager or a mounted file:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Syntax</th>
+<th>Reads</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>${file:/run/secrets/openai}</code></td>
+<td>A file, trimmed (Docker and Kubernetes secrets).</td>
+</tr>
+<tr>
+<td><code>${vault:secret/openai#api_key}</code></td>
+<td>HashiCorp Vault KV v2 at <code>VAULT_ADDR</code>, with <code>VAULT_TOKEN</code> (or <code>VAULT_TOKEN_FILE</code>, and <code>VAULT_NAMESPACE</code>).</td>
+</tr>
+<tr>
+<td><code>${aws-sm:prod/openai#api_key}</code></td>
+<td>AWS Secrets Manager, with the default AWS credentials and region.</td>
+</tr>
+<tr>
+<td><code>${gcp-sm:projects/my-proj/secrets/openai}</code></td>
+<td>Google Secret Manager (latest version unless one is given), with the default Google credentials.</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>#field</code> picks a field when the secret is a JSON object. A reference that
+cannot be read stops startup and the error says which one and why.</p>
+<p>When the file uses any of these, Roundhouse reads them again every
+<code>server.secrets_refresh</code> (default <code>5m</code>, <code>0</code> turns it off) and puts changed
+provider keys and MCP server credentials into service without a restart:
+rotate a key in the secret manager and the gateway follows. Providers whose
+keys did not change keep their state (cooldowns, parked keys). Other
+changes to the file still need a restart.</p>
+<p>Durations are written as <code>500ms</code>, <code>30s</code>, <code>10m</code>, <code>6h</code> or <code>90d</code>.</p>
+<h2 id="server">server<a class="anchor" href="#server" aria-label="Link to this section">#</a></h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>listen</code></td>
+<td><code>:8080</code></td>
+<td>Address to listen on. HTTP/1.1 and h2c.</td>
+</tr>
+<tr>
+<td><code>max_body_bytes</code></td>
+<td>32 MiB</td>
+<td>Largest request body accepted.</td>
+</tr>
+<tr>
+<td><code>shutdown_timeout</code></td>
+<td><code>60s</code></td>
+<td>How long in-flight requests and streams get to finish on SIGTERM.</td>
+</tr>
+<tr>
+<td><code>trust_request_id</code></td>
+<td><code>false</code></td>
+<td>Use the client's <code>X-Request-Id</code> as the trace id in logs.</td>
+</tr>
+<tr>
+<td><code>admin_token</code></td>
+<td>none</td>
+<td>Turns on the admin API and the console, with the admin role. Use at least 32 random bytes (<code>openssl rand -hex 32</code>).</td>
+</tr>
+<tr>
+<td><code>dashboard</code></td>
+<td><code>true</code></td>
+<td>Serve the console at <code>/</code> (needs <code>admin_token</code> or <code>sso</code>).</td>
+</tr>
+<tr>
+<td><code>metrics_token</code></td>
+<td>none</td>
+<td>Turns on <code>GET /metrics</code>, protected by this bearer token.</td>
+</tr>
+<tr>
+<td><code>secret_key</code></td>
+<td>none</td>
+<td>Encrypts provider keys added from the console. At least 32 random characters (<code>openssl rand -hex 32</code>). Keep it outside the database and do not change it once keys are stored.</td>
+</tr>
+<tr>
+<td><code>sso</code></td>
+<td>off</td>
+<td>Sign in to the console with OpenID Connect. See below.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="single-sign-on">Single sign-on<a class="anchor" href="#single-sign-on" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-yaml">server:
+  sso:
+    issuer: https://accounts.google.com      # or Okta, Entra ID, Keycloak, Auth0, Dex...
+    client_id: &quot;${SSO_CLIENT_ID}&quot;
+    client_secret: &quot;${SSO_CLIENT_SECRET}&quot;
+    redirect_url: https://llm.example.com/admin/sso/callback   # optional
+    allowed_domains: [ example.com ]
+    admins: [ &quot;group:platform&quot;, &quot;alice@example.com&quot; ]
+    operators: [ &quot;*@sre.example.com&quot; ]
+    viewers: []
+    default_role: viewer                     # or none to refuse everyone not listed
+    session_ttl: 12h
+</code></pre>
+<p>Register <code>https://&lt;gateway&gt;/admin/sso/callback</code> as the redirect URI with
+your identity provider. If <code>redirect_url</code> is not set, it is built from the
+request's host. The flow is authorization code with PKCE; the ID token's
+signature, audience, expiry and nonce are checked, and unverified email
+addresses are refused.</p>
+<p>Role lists hold email addresses or globs (<code>*@example.com</code>) and groups
+(<code>group:name</code>, read from the <code>groups</code> claim, or <code>groups_claim</code>). The first
+list a person matches decides the role:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Can</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>viewer</code></td>
+<td>Read every page: overview, usage, request log (without stored prompts), provider health, settings. Change nothing.</td>
+</tr>
+<tr>
+<td><code>operator</code></td>
+<td>Also read stored prompts and responses, create, change, rotate and revoke applications, and test providers and MCP servers.</td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td>Everything: providers, models, MCP servers, and the audit log.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The admin token keeps working as the admin role, for automation and as a
+way in if the identity provider is down; leave <code>admin_token</code> unset to allow
+SSO only. Sessions are a signed, HttpOnly cookie (signed with
+<code>secret_key</code>); changes are only accepted from the console's own origin.</p>
+<h3 id="audit-log">Audit log<a class="anchor" href="#audit-log" aria-label="Link to this section">#</a></h3>
+<p>Every change made through the admin API or the console, and every sign-in,
+is recorded with who made it, their role, the action, the result, the
+address it came from, and the request body with secrets (key values,
+headers, tokens) removed. Admins read it under <strong>Access, Audit log</strong> or at
+<code>GET /admin/api/audit?actor=&amp;action=&amp;before=</code>. It needs <code>database.url</code>;
+without it, entries go to the process log only.</p>
+<h2 id="managing-providers-and-models-from-the-console">Managing providers and models from the console<a class="anchor" href="#managing-providers-and-models-from-the-console" aria-label="Link to this section">#</a></h2>
+<p>Providers and models can live in this file, in the database (added from the
+console or the <a href="/docs/api/#providers-and-models">settings API</a>), or both.</p>
+<ul>
+<li>Database entries take effect at once on every instance, without a
+restart. Instances reload them every 30 seconds, and at once when Redis is
+configured.</li>
+<li>They need <code>database.url</code>, <code>server.admin_token</code> and <code>server.secret_key</code>.</li>
+<li>Provider keys are encrypted with AES-256-GCM under <code>server.secret_key</code>
+before they are stored, and are never shown again (the console shows a
+hint such as <code>sk-...4f2a</code>).</li>
+<li>Entries in this file are read-only in the console, and a database entry
+cannot reuse a name from the file.</li>
+<li>Every change is validated together with the rest of the configuration;
+a change that would leave a model pointing at a missing provider, or a
+provider without keys, is refused and nothing changes.</li>
+<li>With the console in use, <code>providers</code> and <code>models</code> in this file may be
+empty.</li>
+</ul>
+<h2 id="log">log<a class="anchor" href="#log" aria-label="Link to this section">#</a></h2>
+<p><code>level</code>: <code>debug</code>, <code>info</code> (default), <code>warn</code> or <code>error</code>. Logs are JSON on
+stdout. Provider keys, virtual keys and webhook URLs are redacted by type.</p>
+<h2 id="providers">providers<a class="anchor" href="#providers" aria-label="Link to this section">#</a></h2>
+<p>A provider is one upstream account with a pool of keys.</p>
+<pre><code class="language-yaml">providers:
+  openrouter:
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    keys:
+      - { label: main, value: &quot;${OPENROUTER_API_KEY}&quot; }
+      - &quot;${OPENROUTER_API_KEY_2}&quot;          # label generated
+    headers: { X-Title: &quot;Roundhouse&quot; }   # sent with every request
+</code></pre>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Applies to</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td>all</td>
+<td><code>openai_compat</code>, <code>anthropic</code>, <code>azure_openai</code> or <code>bedrock</code>. See <a href="/docs/providers/">providers</a>.</td>
+</tr>
+<tr>
+<td><code>base_url</code></td>
+<td>all (optional for anthropic and bedrock)</td>
+<td>The API root, for example <code>https://api.openai.com/v1</code>.</td>
+</tr>
+<tr>
+<td><code>keys</code></td>
+<td>all but bedrock</td>
+<td>Strings or <code>{label, value}</code>. Labels appear in the console and logs instead of the key.</td>
+</tr>
+<tr>
+<td><code>headers</code></td>
+<td>all</td>
+<td>Extra headers for every upstream request.</td>
+</tr>
+<tr>
+<td><code>timeouts.connect</code></td>
+<td>all</td>
+<td>TCP and TLS connect timeout. Default <code>5s</code>.</td>
+</tr>
+<tr>
+<td><code>prices</code></td>
+<td>all</td>
+<td>USD per million tokens by upstream model: <code>{input, output, cached_input}</code>. Overrides synced prices.</td>
+</tr>
+<tr>
+<td><code>pricing_sync</code></td>
+<td>all</td>
+<td><code>openrouter</code> or <code>none</code>. Defaults to <code>openrouter</code> for openrouter.ai URLs.</td>
+</tr>
+<tr>
+<td><code>api_version</code></td>
+<td>azure, anthropic</td>
+<td>Azure <code>api-version</code> (default <code>2024-10-21</code>) or <code>anthropic-version</code> (default <code>2023-06-01</code>).</td>
+</tr>
+<tr>
+<td><code>max_tokens</code></td>
+<td>anthropic, bedrock</td>
+<td>Sent when an OpenAI-format request sets no limit. Default 8192.</td>
+</tr>
+<tr>
+<td><code>region</code>, <code>auth</code></td>
+<td>bedrock</td>
+<td>AWS region. <code>auth.mode</code> is <code>iam_role</code> (default), <code>env</code>, <code>profile</code> (with <code>auth.profile</code>) or <code>static</code> (with <code>access_key_id</code>, <code>secret_access_key</code> and an optional <code>session_token</code>).</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="models">models<a class="anchor" href="#models" aria-label="Link to this section">#</a></h2>
+<p>The names your applications ask for. Each name maps to ordered targets.</p>
+<pre><code class="language-yaml">models:
+  smart:
+    strategy: fallback
+    targets:
+      - { provider: anthropic, model: claude-sonnet-4-5, context_window: 200000 }
+      - { provider: openrouter, model: anthropic/claude-sonnet-4.5 }
+    retry: { max_attempts: 4 }
+    timeouts: { ttft: 30s, idle: 60s, total: 10m }
+    cache: { ttl: 1h, scope: key }
+    hedge: { after: auto }
+    fail_over_on: [ empty_reply, invalid_json ]
+  &quot;openrouter/*&quot;:
+    targets: [ { provider: openrouter, model: &quot;$1&quot; } ]
+</code></pre>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>strategy</code></td>
+<td><code>fallback</code></td>
+<td><code>fallback</code> (as written), <code>weighted</code>, <code>lowest_latency</code>, <code>lowest_cost</code> or <code>adaptive</code>. See <a href="/docs/architecture/#strategies">architecture</a>.</td>
+</tr>
+<tr>
+<td><code>targets[].provider</code>, <code>targets[].model</code></td>
+<td></td>
+<td>Where to send the request. In a wildcard alias, <code>$1</code> is the part matched by <code>*</code>.</td>
+</tr>
+<tr>
+<td><code>targets[].weight</code></td>
+<td>1</td>
+<td>For <code>weighted</code>. <code>0</code> means only as a fallback.</td>
+</tr>
+<tr>
+<td><code>targets[].context_window</code></td>
+<td>from the price catalogue</td>
+<td>In tokens. Prompts that clearly will not fit skip the target.</td>
+</tr>
+<tr>
+<td><code>retry.max_attempts</code></td>
+<td>4</td>
+<td>Upstream calls per request, across all targets and keys.</td>
+</tr>
+<tr>
+<td><code>timeouts.ttft</code></td>
+<td><code>60s</code></td>
+<td>Streams: time to the first event.</td>
+</tr>
+<tr>
+<td><code>timeouts.idle</code></td>
+<td><code>90s</code></td>
+<td>Streams: longest gap between events.</td>
+</tr>
+<tr>
+<td><code>timeouts.total</code></td>
+<td><code>10m</code></td>
+<td>The whole request, every attempt included.</td>
+</tr>
+<tr>
+<td><code>cache.ttl</code></td>
+<td>off</td>
+<td>Exact-match cache for non-streaming requests.</td>
+</tr>
+<tr>
+<td><code>cache.scope</code></td>
+<td><code>key</code></td>
+<td><code>key</code> keeps each application's answers to itself; <code>global</code> shares them.</td>
+</tr>
+<tr>
+<td><code>cache.semantic.embedding_model</code></td>
+<td>off</td>
+<td>Also reuse an answer for a later prompt that means the same thing. Prompts are embedded with this model name (one on this gateway that serves embeddings). See <a href="#semantic-cache">semantic cache</a>.</td>
+</tr>
+<tr>
+<td><code>cache.semantic.threshold</code></td>
+<td><code>0.95</code></td>
+<td>Cosine similarity needed to reuse an answer. Lower reuses more, and risks answering a slightly different question.</td>
+</tr>
+<tr>
+<td><code>hedge.after</code></td>
+<td>off</td>
+<td>A duration such as <code>2s</code>, or <code>auto</code> (1.5 times the first target's usual latency, between 200ms and 10s). If the first target has not answered by then, the next target is called too and the first answer wins. See <a href="/docs/architecture/#hedged-requests">hedged requests</a>.</td>
+</tr>
+<tr>
+<td><code>fail_over_on</code></td>
+<td>none</td>
+<td>Successful replies that still move on to the next target: <code>empty_reply</code> (no text and no tool call) and <code>invalid_json</code> (the request set <code>response_format</code> to JSON and the reply is not JSON). Non-streaming requests only.</td>
+</tr>
+<tr>
+<td><code>shadow.model</code>, <code>shadow.percent</code></td>
+<td>off</td>
+<td>Copy this share of successful requests to another model name in the background, to compare it. See <a href="/docs/prompts/#shadow-traffic">shadow traffic</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Aliases are matched exactly first, then by wildcard.</p>
+<h3 id="semantic-cache">Semantic cache<a class="anchor" href="#semantic-cache" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-yaml">models:
+  support:
+    targets: [ { provider: openai, model: gpt-5-mini } ]
+    cache: { ttl: 24h, semantic: { embedding_model: embed, threshold: 0.95 } }
+  embed:
+    targets: [ { provider: openai, model: text-embedding-3-small } ]
+</code></pre>
+<p>For a non-streaming chat or messages request that misses the exact cache,
+Roundhouse embeds the conversation (every turn with its role, up to the
+last 8,000 characters) through the <code>embed</code> model, and looks for a stored
+answer to a prompt with a similarity of at least <code>threshold</code>. The answer
+must also have been made with the same settings: tools, temperature,
+response format and every other field but the conversation, and within the
+same application unless <code>scope: global</code>. A hit returns the stored answer
+with <code>X-Gateway-Cache: semantic-hit</code> and <code>X-Gateway-Cache-Similarity</code>, and
+costs only the embedding.</p>
+<p>The embedding call goes through the gateway like any request (failover,
+budget, usage under the same application) but is not counted against the
+application's rate limits or model allow-list. Vectors are searched in
+memory and stored in Postgres, so every instance shares them; Postgres
+needs no extension. Clients can still send <code>X-Gateway-Cache: no-store</code> or
+<code>refresh</code>.</p>
+<h2 id="virtual-keys">virtual_keys<a class="anchor" href="#virtual-keys" aria-label="Link to this section">#</a></h2>
+<p>One key per application. Keys can live here or in the database (created
+from the console or the admin API). Both kinds work together.</p>
+<pre><code class="language-yaml">virtual_keys:
+  - name: billing-service
+    key_sha256: &quot;${BILLING_SERVICE_KEY_SHA256}&quot;   # from `roundhouse keygen -name billing-service`
+    models: [ &quot;smart&quot;, &quot;fast&quot; ]
+    tags: { team: payments }
+    rpm: 600
+    tpm: 2000000
+    daily_budget_usd: 50
+    monthly_budget_usd: 1000
+    budget_mode: hard
+    allow_overrides: false
+    expires_at: 2027-06-30T00:00:00Z
+</code></pre>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>Unique. Shown in usage and logs.</td>
+</tr>
+<tr>
+<td><code>key_sha256</code></td>
+<td>SHA-256 of the key. The key itself is never stored.</td>
+</tr>
+<tr>
+<td><code>models</code></td>
+<td>Allow-list of aliases (globs). Empty allows all.</td>
+</tr>
+<tr>
+<td><code>tags</code></td>
+<td>Attached to every request. They override tags the client sends.</td>
+</tr>
+<tr>
+<td><code>rpm</code>, <code>tpm</code></td>
+<td>Requests and tokens per minute. 0 means unlimited.</td>
+</tr>
+<tr>
+<td><code>daily_budget_usd</code>, <code>monthly_budget_usd</code></td>
+<td>Spend per UTC day and month.</td>
+</tr>
+<tr>
+<td><code>budget_mode</code></td>
+<td><code>hard</code> (default) refuses with <code>429 insufficient_quota</code>. <code>soft</code> allows the request and adds <code>X-Gateway-Budget-Warning</code>.</td>
+</tr>
+<tr>
+<td><code>allow_overrides</code></td>
+<td>Lets the key send <code>X-Gateway-Route</code> and <code>X-Gateway-No-Fallback</code>.</td>
+</tr>
+<tr>
+<td><code>expires_at</code>, <code>disabled</code></td>
+<td>Turn the key off at a set time, or now.</td>
+</tr>
+<tr>
+<td><code>mcp_tools</code></td>
+<td>MCP tools the application may use, globs on <code>server__tool</code>. Empty allows all. See <a href="/docs/mcp/">MCP gateway</a>.</td>
+</tr>
+<tr>
+<td><code>group</code></td>
+<td>The team or customer it belongs to (created in the console).</td>
+</tr>
+<tr>
+<td><code>tier</code></td>
+<td>A tier whose limits fill in any of the above left at 0.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Applications created in the console can also get a private URL; see
+<a href="/docs/api/#connecting-applications">connecting applications</a>. Keys in this file
+use the shared URL.</p>
+<h3 id="teams-customers-and-tiers">Teams, customers and tiers<a class="anchor" href="#teams-customers-and-tiers" aria-label="Link to this section">#</a></h3>
+<p>Applications can be grouped under a <strong>team</strong>, and teams under a
+<strong>customer</strong>, from the console (<strong>Access, Teams and customers</strong>) or the
+admin API. Each group has its own requests and tokens per minute and daily
+and monthly budgets, and they apply at every level: a request has to fit
+its application's limits, its team's and its customer's. A customer's
+spend includes all of its teams' applications, so one tenant's budget
+covers everything it runs.</p>
+<p>Every request from a grouped application carries the tags <code>team=&lt;name&gt;</code>
+and <code>customer=&lt;name&gt;</code> (plus any tags set on the groups), so <strong>Usage and
+cost, Split by tag</strong> reports spend per team or per customer.</p>
+<p>A <strong>tier</strong> is a named set of limits (for example free, pro, enterprise).
+An application on a tier uses the tier's limits for any of its own that
+are 0, so changing a tier changes every application on it at once.</p>
+<pre><code class="language-bash">curl -X POST -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/groups \
+  -d '{&quot;name&quot;:&quot;acme&quot;,&quot;kind&quot;:&quot;customer&quot;,&quot;monthly_budget_usd&quot;:500}'
+curl -X POST -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/groups \
+  -d '{&quot;name&quot;:&quot;acme-support&quot;,&quot;kind&quot;:&quot;team&quot;,&quot;parent&quot;:&quot;acme&quot;,&quot;rpm&quot;:600}'
+curl -X POST -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/tiers \
+  -d '{&quot;name&quot;:&quot;pro&quot;,&quot;rpm&quot;:300,&quot;tpm&quot;:1000000,&quot;monthly_budget_usd&quot;:200}'
+curl -X PATCH -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/keys/support-bot \
+  -d '{&quot;group&quot;:&quot;acme-support&quot;,&quot;tier&quot;:&quot;pro&quot;}'
+</code></pre>
+<h2 id="guardrails">guardrails<a class="anchor" href="#guardrails" aria-label="Link to this section">#</a></h2>
+<p>Rules that check request text before it reaches a provider.</p>
+<pre><code class="language-yaml">guardrails:
+  - name: pii
+    action: redact
+    detectors: [email, credit_card, us_ssn]
+  - name: secrets
+    action: block
+    detectors: [aws_access_key, private_key, api_key]
+    patterns: [ &quot;(?i)project nightingale&quot; ]
+    models: [ &quot;external-*&quot; ]
+    keys: [ &quot;support-*&quot; ]
+</code></pre>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>action</code></td>
+<td><code>block</code> refuses the request with <code>400 guardrail_blocked</code>. <code>redact</code> replaces each match with <code>[REDACTED &lt;detector&gt;]</code> and sends the request on.</td>
+</tr>
+<tr>
+<td><code>detectors</code></td>
+<td>Built in: <code>email</code>, <code>credit_card</code> (Luhn-checked), <code>us_ssn</code>, <code>aws_access_key</code>, <code>private_key</code> and <code>api_key</code> (OpenAI, Anthropic, OpenRouter, GitHub, Slack and Google key formats).</td>
+</tr>
+<tr>
+<td><code>patterns</code></td>
+<td>Your own regular expressions, in RE2 syntax.</td>
+</tr>
+<tr>
+<td><code>models</code>, <code>keys</code></td>
+<td>Globs limiting where the rule applies. Empty means everywhere.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Only text values are checked: message contents, system prompts and inputs.
+Identifiers such as <code>model</code>, <code>role</code> and tool ids are skipped, and so is
+image or file data. Blocked requests are recorded with the error class
+<code>guardrail_blocked</code> and cost nothing. Redactions are reported in the
+<code>X-Gateway-Guardrails</code> response header and counted in
+<code>roundhouse_guardrail_actions_total</code>.</p>
+<p><code>prompt_injection</code> is also a built-in detector: it catches common attempts
+to override a system prompt (&quot;ignore all previous instructions&quot;, &quot;reveal
+your system prompt&quot;, &quot;you are now DAN&quot;). It is a cheap first line; an
+<code>llm_judge</code> rule catches what it misses.</p>
+<h3 id="external-checkers">External checkers<a class="anchor" href="#external-checkers" aria-label="Link to this section">#</a></h3>
+<p>Beyond patterns, a rule can ask another service:</p>
+<pre><code class="language-yaml">guardrails:
+  - name: moderation
+    type: openai_moderation             # any OpenAI-compatible /moderations endpoint
+    action: block
+    headers: { Authorization: &quot;Bearer ${OPENAI_API_KEY}&quot; }
+    categories: [ violence, self-harm ] # optional: only these
+    threshold: 0.7                      # optional: block at this category score
+  - name: pii
+    type: presidio                      # Microsoft Presidio Analyzer
+    action: redact                      # or block
+    url: http://presidio-analyzer:3000
+    entities: [ PERSON, PHONE_NUMBER, IBAN_CODE ]
+  - name: competitors
+    type: llm_judge                     # a model on this gateway decides
+    action: block
+    model: cheap
+    policy: &quot;Questions about our competitors' products or prices.&quot;
+    mode: async                         # check in the background, alert, never block
+  - name: compliance
+    type: webhook                       # your own service
+    action: block
+    url: https://compliance.internal/check
+    headers: { Authorization: &quot;Bearer ${COMPLIANCE_TOKEN}&quot; }
+    stage: output                       # check replies instead of requests
+    on_error: block                     # if the service is down, refuse
+</code></pre>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td><code>regex</code></td>
+<td><code>regex</code>, <code>webhook</code>, <code>openai_moderation</code>, <code>presidio</code> or <code>llm_judge</code>.</td>
+</tr>
+<tr>
+<td><code>stage</code></td>
+<td><code>input</code></td>
+<td><code>output</code> checks non-streaming replies before they are sent; a blocked reply becomes <code>400 guardrail_blocked_output</code> (its tokens are still recorded). Output rules can only block.</td>
+</tr>
+<tr>
+<td><code>mode</code></td>
+<td><code>blocking</code></td>
+<td><code>async</code> runs the check in the background: the request is never delayed or blocked, and a finding is logged, counted and sent as a <code>guardrail_flag</code> alert.</td>
+</tr>
+<tr>
+<td><code>on_error</code></td>
+<td><code>allow</code></td>
+<td>What to do when the checker cannot answer in time: <code>allow</code> (and log), or <code>block</code>.</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td><code>3s</code></td>
+<td>How long to wait for the checker.</td>
+</tr>
+</tbody>
+</table></div>
+<p>A <strong>webhook</strong> receives <code>{&quot;stage&quot;, &quot;key&quot;, &quot;model&quot;, &quot;texts&quot;: [...]}</code> and
+answers <code>{&quot;action&quot;: &quot;allow&quot; | &quot;block&quot;, &quot;reason&quot;: &quot;...&quot;}</code>; the reason is
+shown in the error. <strong>openai_moderation</strong> blocks what the endpoint flags
+(<code>url</code> defaults to OpenAI's, <code>model</code> to <code>omni-moderation-latest</code>).
+<strong>presidio</strong> sends each text to the Analyzer's <code>/analyze</code>, and blocks or
+replaces each finding with <code>[REDACTED &lt;ENTITY&gt;]</code>. <strong>llm_judge</strong> asks a chat
+model on this gateway, with temperature 0, whether the text breaks <code>policy</code>
+(it must answer ALLOW or BLOCK); the call is recorded under the same
+application. Blocking checkers run in parallel; their time adds to the
+request's latency.</p>
+<h2 id="payloads">payloads<a class="anchor" href="#payloads" aria-label="Link to this section">#</a></h2>
+<p>Stores the request and response body of each request (prompts and
+completions) in Postgres, so administrators can review them in the console's
+request log or through the admin API. Off by default.</p>
+<pre><code class="language-yaml">payloads:
+  enabled: true
+  max_bytes: 262144        # per request and per response (default 256 KiB)
+  retention: 30d           # default 30d; 0 keeps them
+  models: [ &quot;smart&quot; ]      # alias globs; empty = all
+  keys: [ &quot;support-*&quot; ]    # virtual key globs; empty = all
+</code></pre>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code></td>
+<td>Turn storage on. Needs <code>database.url</code>.</td>
+</tr>
+<tr>
+<td><code>max_bytes</code></td>
+<td>Bodies longer than this are cut, and the cut is flagged. The client always gets the full response.</td>
+</tr>
+<tr>
+<td><code>retention</code></td>
+<td>Stored bodies older than this are deleted every hour.</td>
+</tr>
+<tr>
+<td><code>models</code>, <code>keys</code></td>
+<td>Limit storage to some models or applications.</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>The request is stored after guardrails, so redacted text is stored in its
+redacted form, and the text of a blocked request is not stored at all.</li>
+<li>Streams are stored as the SSE events sent to the client. The console
+joins them back into the answer.</li>
+<li>Bodies are written in the same batches as usage records, off the request
+path, and survive a Postgres outage through the spill files.</li>
+<li>Stored prompts can contain personal or confidential data. Anyone with the
+admin token can read them. Limit <code>keys</code> and <code>retention</code> to what you need.</li>
+</ul>
+<h2 id="reliability">reliability<a class="anchor" href="#reliability" aria-label="Link to this section">#</a></h2>
+<pre><code class="language-yaml">reliability:
+  retry_backoff: 200ms
+  retry_budget: { ratio: 1.0, min_per_second: 10 }
+  key_cooldown: { rate_limit_base: 1s, rate_limit_max: 2m, auth_failure: 10m, payment: 10m }
+  circuit_breaker:
+    enabled: true
+    window: 1m
+    min_requests: 5
+    failure_rate: 0.5
+    open_for: 30s
+    max_open_for: 5m
+</code></pre>
+<p>The values shown are the defaults. What each one does is described under
+<a href="/docs/architecture/#failover">failover</a>.</p>
+<p><code>retry_budget</code> caps the extra upstream calls (retries, failovers and hedges)
+made for each model name: over the last ten seconds, at most <code>ratio</code> times
+the number of requests, and always at least <code>min_per_second</code> a second. When
+the budget is spent, requests make one call and return its error instead of
+walking every target, so an outage does not multiply the load on providers
+that are already struggling. <code>ratio: 0</code> turns it off.</p>
+<h2 id="database-and-usage">database and usage<a class="anchor" href="#database-and-usage" aria-label="Link to this section">#</a></h2>
+<pre><code class="language-yaml">database:
+  url: &quot;${DATABASE_URL}&quot;   # postgres://user:pass@host:5432/roundhouse
+  max_conns: 10
+usage:
+  retention: 90d           # raw request rows (default: keep forever); hourly totals are always kept
+  log_requests: true       # also log one line per request
+  spill_dir: /var/lib/roundhouse/spill
+  queue_size: 10000
+  batch_size: 1000
+  flush_interval: 500ms
+</code></pre>
+<p>Without a database, records go only to the log and to <code>/metrics</code>, and the
+console's usage pages are empty. Migrations run at startup.</p>
+<h2 id="pricing">pricing<a class="anchor" href="#pricing" aria-label="Link to this section">#</a></h2>
+<p><code>sync_interval</code> (default <code>6h</code>) sets how often prices and context windows are
+loaded from OpenRouter's public model list. Prices set under a provider's
+<code>prices</code> always win.</p>
+<h2 id="cache">cache<a class="anchor" href="#cache" aria-label="Link to this section">#</a></h2>
+<p>Limits for the in-memory response cache: <code>max_bytes</code> (default 256 MiB) and
+<code>max_entry_bytes</code> (default 1 MiB). Caching itself is turned on per model.
+With Redis configured, the cache lives in Redis.</p>
+<h2 id="alerts">alerts<a class="anchor" href="#alerts" aria-label="Link to this section">#</a></h2>
+<pre><code class="language-yaml">alerts:
+  cooldown: 30m
+  budget_thresholds: [0.8, 1]
+  error_rate: { threshold: 0.25, window: 5m, min_requests: 20 }
+  spend_spike: { factor: 3, min_usd: 1 }   # factor 0 turns it off
+  forecast: true                           # alert when a monthly budget will be exceeded
+  webhooks:
+    - url: &quot;${SLACK_WEBHOOK_URL}&quot;
+      format: slack          # slack | json
+      events: [key_parked, circuit_open, budget_threshold, error_spike]
+</code></pre>
+<p>The events are listed under <a href="/docs/operations/#alerts">alerts</a>.</p>
+<h2 id="tracing">tracing<a class="anchor" href="#tracing" aria-label="Link to this section">#</a></h2>
+<pre><code class="language-yaml">tracing:
+  endpoint: http://otel-collector:4318   # OTLP/HTTP
+  sample_ratio: 1.0
+  service_name: roundhouse
+  headers: { x-honeycomb-team: &quot;${HONEYCOMB_API_KEY}&quot; }
+</code></pre>
+<h2 id="redis">redis<a class="anchor" href="#redis" aria-label="Link to this section">#</a></h2>
+<pre><code class="language-yaml">redis:
+  url: &quot;${REDIS_URL}&quot;   # redis://:password@redis:6379/0 or rediss://
+  prefix: &quot;rh:&quot;
+</code></pre>
+<p>Needed only to run several instances as one. See
+<a href="/docs/deployment/#several-instances">several instances</a>.</p>
+<h2 id="clickhouse">clickhouse<a class="anchor" href="#clickhouse" aria-label="Link to this section">#</a></h2>
+<pre><code class="language-yaml">clickhouse:
+  url: http://clickhouse:8123
+  database: default
+  table: roundhouse_requests
+  user: roundhouse
+  password: &quot;${CLICKHOUSE_PASSWORD}&quot;
+</code></pre>
+<p>Sends a copy of every request record to ClickHouse for analytics. See
+<a href="/docs/operations/#clickhouse">ClickHouse</a>.</p>
+
+</article>
+<nav class="pn" aria-label="Previous and next"><a class="prev" href="/docs/deployment/"><span>Previous</span>Deployment</a><a class="next" href="/docs/providers/"><span>Next</span>Providers</a></nav>
+<p class="meta">Updated 2026-12-11 · <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/configuration.md">Edit this page on GitHub</a></p>
+</main>
+<aside class="toc"><b>On this page</b><nav aria-label="On this page"><a href="#environment-variables">Environment variables</a><a href="#server">server</a><a href="#managing-providers-and-models-from-the-console">Managing providers and models from the console</a><a href="#log">log</a><a href="#providers">providers</a><a href="#models">models</a><a href="#virtual-keys">virtual_keys</a><a href="#guardrails">guardrails</a><a href="#payloads">payloads</a><a href="#reliability">reliability</a><a href="#database-and-usage">database and usage</a><a href="#pricing">pricing</a><a href="#cache">cache</a><a href="#alerts">alerts</a><a href="#tracing">tracing</a><a href="#redis">redis</a><a href="#clickhouse">clickhouse</a></nav></aside>
+</div>
+<footer class="ft"><div class="in">
+  <div><a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a><p>The open-source LLM gateway, written in Go. Apache-2.0, with nothing held back for a paid tier.</p></div>
+  <div><b>Docs</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a></div>
+  <div><b>Guides</b><a href="/guides/claude-code/">Claude Code through a gateway</a><a href="/guides/llm-failover/">LLM failover</a><a href="/guides/cost-tracking/">Cost tracking and budgets</a><a href="/guides/self-hosted-models/">Ollama and vLLM</a></div>
+  <div><b>Compare</b><a href="/compare/litellm/">LiteLLM alternative</a><a href="/compare/portkey/">Portkey alternative</a><a href="/compare/bifrost/">Bifrost alternative</a><a href="/compare/kong/">Kong AI Gateway alternative</a></div>
+  <div><b>Project</b><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
+</div></footer>
+<script>
+{const hd=document.getElementById('hd'),root=document.documentElement
+const s=()=>hd.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',s,{passive:true});s()
+document.getElementById('theme').addEventListener('click',()=>{const d=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=d?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch(e){}})
+document.querySelectorAll('.prose pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.onclick=()=>navigator.clipboard.writeText(p.innerText).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});p.append(b)})}
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+# Roundhouse
+
+> Roundhouse is an open-source (Apache-2.0), self-hosted LLM gateway written in Go. Applications call one OpenAI- or Anthropic-compatible endpoint; Roundhouse holds the provider keys, fails over between keys, models and providers, enforces per-application keys, limits and budgets, and records usage and cost. It also includes an MCP gateway, guardrails, a semantic cache, single sign-on with roles and an audit log, with no paid tier.
+
+Current release: v0.2.1. Source: https://github.com/drk1rd/roundhouse. Container image: ghcr.io/drk1rd/roundhouse. Helm chart: oci://ghcr.io/drk1rd/charts/roundhouse.
+
+## Docs
+
+- [Deployment](https://roundhouse.drk1rd.com/docs/deployment/): Run the Roundhouse LLM gateway with Docker Compose, a signed binary, the container image or the Helm chart, behind a proxy, and as several instances.
+- [Configuration](https://roundhouse.drk1rd.com/docs/configuration/): Every setting of the Roundhouse LLM gateway and its default: providers, models and failover, application keys, budgets, guardrails, caching, SSO and the audit log.
+- [Providers](https://roundhouse.drk1rd.com/docs/providers/): Connect OpenAI, Anthropic, Azure OpenAI, Bedrock, Vertex AI, OpenRouter, Ollama and vLLM to Roundhouse, translate between formats, and run Claude Code.
+- [Moving services onto Roundhouse](https://roundhouse.drk1rd.com/docs/migrating/): Switch existing services to the Roundhouse LLM gateway one at a time, keep today's model names, and move from the LiteLLM proxy or direct OpenRouter use.
+- [API](https://roundhouse.drk1rd.com/docs/api/): The Roundhouse API: chat completions, messages, responses, embeddings, images, audio, files and batches, gateway headers, errors, and the admin API.
+- [MCP gateway](https://roundhouse.drk1rd.com/docs/mcp/): Put MCP servers behind Roundhouse: one Streamable HTTP endpoint, tools named server__tool, per-application tool access, and every call recorded.
+- [Prompts, shadow traffic and feedback](https://roundhouse.drk1rd.com/docs/prompts/): Version prompt templates in Roundhouse, roll new versions out to a share of traffic, mirror requests to a candidate model and record outcome feedback.
+- [Operations](https://roundhouse.drk1rd.com/docs/operations/): Run the Roundhouse LLM gateway in production: the console, Prometheus metrics, spend and failure alerts, OpenTelemetry tracing, and what to do in an outage.
+- [Architecture](https://roundhouse.drk1rd.com/docs/architecture/): How a request moves through Roundhouse: routing strategies, failover for each kind of provider error, circuit breakers, retry budgets and hedged requests.
+- [Benchmarks](https://roundhouse.drk1rd.com/docs/benchmarks/): How much latency Roundhouse adds, measured with a reproducible harness that can be pointed at any LLM gateway for a fair comparison.
+- [Roadmap](https://roundhouse.drk1rd.com/docs/roadmap/): What is planned next for Roundhouse, the open-source LLM gateway written in Go, and how to suggest a feature or follow its progress on GitHub.
+
+## Guides
+
+- [Claude Code through a gateway](https://roundhouse.drk1rd.com/guides/claude-code/): Point Claude Code at a self-hosted gateway with ANTHROPIC_BASE_URL, give each developer their own key and budget, and fail over from Anthropic to Bedrock or OpenRouter.
+- [LLM failover across keys, models and providers](https://roundhouse.drk1rd.com/guides/llm-failover/): How to fail over LLM requests across API keys, models and providers: rate limits, outages, bad keys, long prompts, circuit breakers, hedged requests and retry budgets.
+- [Cost tracking and budgets per application](https://roundhouse.drk1rd.com/guides/cost-tracking/): Track LLM spend per application, team and customer with a self-hosted gateway: one key each, rate limits, daily and monthly budgets, spend alerts and forecasts.
+- [Ollama and vLLM behind a gateway](https://roundhouse.drk1rd.com/guides/self-hosted-models/): Serve self-hosted models from Ollama, vLLM or LM Studio through one OpenAI-compatible endpoint, with per-application keys and automatic fallback to a cloud provider.
+
+## Comparisons
+
+- [Roundhouse vs LiteLLM](https://roundhouse.drk1rd.com/compare/litellm/): Roundhouse is an open-source LiteLLM proxy alternative: one Go binary with failover, hedged requests and retry budgets, and SSO, roles and an audit log that are free.
+- [Roundhouse vs Portkey](https://roundhouse.drk1rd.com/compare/portkey/): Roundhouse is a self-hosted, open-source alternative to the Portkey AI Gateway, with routing by latency, cost or error rate, SSO, audit logs and budgets all free.
+- [Roundhouse vs Bifrost](https://roundhouse.drk1rd.com/compare/bifrost/): Roundhouse and Bifrost are both open-source LLM gateways written in Go. Compare failover, hedged requests, adaptive routing, SSO, audit logs and spend forecasts.
+- [Roundhouse vs Kong AI Gateway](https://roundhouse.drk1rd.com/compare/kong/): Roundhouse is an open-source alternative to Kong AI Gateway: a dedicated LLM gateway with failover, an MCP gateway, budgets and an audit log, no enterprise plan.
+
+## Optional
+
+- [Full documentation in one file](https://roundhouse.drk1rd.com/llms-full.txt)
+- [README](https://github.com/drk1rd/roundhouse/blob/main/README.md)
+- [Changelog](https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md)

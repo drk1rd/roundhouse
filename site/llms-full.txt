@@ -1,0 +1,2193 @@
+# Roundhouse documentation
+
+The complete documentation of Roundhouse, the open-source LLM gateway written in Go, in one file. Each page is also at https://roundhouse.drk1rd.com/docs/.
+
+
+---
+Source: https://roundhouse.drk1rd.com/docs/deployment/
+
+# Deployment
+
+Roundhouse is one static binary. It needs Postgres for usage history and
+for keys created at runtime. Without a database it still routes and fails
+over, but records go only to the log and to metrics.
+
+## Docker Compose
+
+The bundled Compose file runs Roundhouse with Postgres:
+
+```bash
+git clone https://github.com/drk1rd/roundhouse && cd roundhouse
+cp roundhouse.example.yaml deploy/roundhouse.yaml   # edit providers and models
+cp deploy/.env.example deploy/.env                   # fill in keys and passwords
+docker compose -f deploy/docker-compose.yml up -d
+curl localhost:8080/readyz
+```
+
+Open `http://localhost:8080` and sign in with `ROUNDHOUSE_ADMIN_TOKEN`.
+With `ROUNDHOUSE_SECRET_KEY` set, add providers, models and applications
+from the console; the config file can then stay minimal.
+
+The Roundhouse container runs read-only, as a non-root user, with all
+capabilities dropped. Two volumes hold data worth keeping: `pgdata` (usage
+history) and `rhdata` (usage records waiting for Postgres, if it was ever
+unreachable).
+
+## Docker
+
+```bash
+docker run -d --name roundhouse -p 8080:8080 \
+  -v $PWD/roundhouse.yaml:/etc/roundhouse/roundhouse.yaml:ro \
+  -v roundhouse-data:/var/lib/roundhouse \
+  -e DATABASE_URL=postgres://... -e OPENROUTER_API_KEY=... \
+  ghcr.io/drk1rd/roundhouse:latest
+```
+
+Images are built for `linux/amd64` and `linux/arm64` on a distroless base,
+with SBOM and provenance attestations. Release images are signed with
+cosign:
+
+```bash
+cosign verify ghcr.io/drk1rd/roundhouse:v0.2.1 \
+  --certificate-identity-regexp 'https://github.com/drk1rd/roundhouse/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## Binary
+
+Download a release from GitHub, or build from source:
+
+```bash
+go install github.com/drk1rd/roundhouse/cmd/roundhouse@latest
+roundhouse check -config roundhouse.yaml
+roundhouse serve -config roundhouse.yaml
+```
+
+A source build without the console assets serves the API only. To include
+the console, build `web/` first (`npm ci && npm run build`) and then the
+binary.
+
+## Commands
+
+| Command | |
+|---|---|
+| `roundhouse serve` | Run the gateway (the default). |
+| `roundhouse check` | Validate the config and the environment it references. |
+| `roundhouse keygen -name <app>` | Create a virtual key and print it with its SHA-256 for the config. |
+| `roundhouse healthcheck` | Exit 0 if the local instance is ready. Used by the image's `HEALTHCHECK`. |
+| `roundhouse version` | Print the version and commit. |
+
+Environment: `ROUNDHOUSE_CONFIG` (config path) and `ROUNDHOUSE_DATA_DIR`
+(spill files; `/var/lib/roundhouse` in the image).
+
+## Behind a reverse proxy
+
+Roundhouse serves plain HTTP. Put TLS in front of it with your load
+balancer, Caddy, nginx or Traefik. For streaming, turn off response
+buffering and allow long reads:
+
+```nginx
+location / {
+    proxy_pass http://roundhouse:8080;
+    proxy_http_version 1.1;
+    proxy_buffering off;
+    proxy_read_timeout 600s;
+}
+```
+
+## Several instances
+
+One instance handles a lot of traffic. To run several, for redundancy or
+behind a load balancer, point them all at the same Postgres and set
+`redis.url`. Then:
+
+- Rate limits are counted in Redis, atomically, on Redis's clock.
+- Budgets are synced through Redis every second.
+- The response cache lives in Redis.
+- Key changes made on one instance reach the others at once.
+
+Provider key cooldowns and circuit breakers stay per instance, so each
+instance learns about a bad key or model on its own. If Redis becomes
+unreachable, requests keep flowing: limits let them through, the cache
+misses, and each instance falls back to its own budget counts.
+
+## Kubernetes
+
+A Helm chart is published with each release:
+
+```bash
+kubectl create secret generic roundhouse \
+  --from-literal=ROUNDHOUSE_ADMIN_TOKEN=$(openssl rand -hex 32) \
+  --from-literal=ROUNDHOUSE_SECRET_KEY=$(openssl rand -hex 32) \
+  --from-literal=DATABASE_URL=postgres://roundhouse:...@postgres:5432/roundhouse \
+  --from-literal=REDIS_URL=redis://redis:6379/0
+helm install roundhouse oci://ghcr.io/drk1rd/charts/roundhouse --version 0.2.1 \
+  --set existingSecret=roundhouse
+```
+
+The chart is in [`deploy/helm/roundhouse`](../deploy/helm/roundhouse); its
+`values.yaml` explains every option. It runs two replicas behind a Service
+with:
+
+- the gateway's config in a ConfigMap, built from `config:` in the values,
+  with `${VAR}` references filled from the Secret (or use the
+  [secret manager references](configuration.md#secret-managers));
+- `/readyz` and `/healthz` probes, a `preStop` pause and a 75-second grace
+  period so streams finish during rollouts, zero-downtime rolling updates and
+  a PodDisruptionBudget;
+- a non-root, read-only container with every capability dropped;
+- optional Ingress, a Gateway API **HTTPRoute** (with a long request timeout
+  for streams), a HorizontalPodAutoscaler, and a Prometheus Operator
+  ServiceMonitor for `/metrics`;
+- a ServiceAccount you can annotate for cloud identities: an IAM role for
+  Bedrock and Secrets Manager, or a Google service account for Vertex AI and
+  Secret Manager.
+
+The chart does not run Postgres or Redis; point it at yours. With more than
+one replica, set `REDIS_URL` so limits, budgets and the cache are shared.
+
+Without Helm, the image works as a plain Deployment: mount the config at
+`/etc/roundhouse/roundhouse.yaml`, use the probes above, set
+`terminationGracePeriodSeconds` above `server.shutdown_timeout`, and mount
+`/var/lib/roundhouse` if spilled usage records should survive a restart.
+
+## Postgres
+
+- Tested with Postgres 17. Migrations run at startup.
+- Size: about 1 KB per request in the raw table, plus small hourly rollups.
+  Set `usage.retention` to bound the raw table.
+- Back it up like any other database. The raw table can be rebuilt from
+  nothing, but the rollups and runtime keys cannot.
+
+## Upgrading
+
+Replace the binary or image and restart. Migrations are forward-only and run
+at startup. Read the [changelog](../CHANGELOG.md) before upgrading across
+minor versions while Roundhouse is below 1.0.
+
+---
+Source: https://roundhouse.drk1rd.com/docs/configuration/
+
+# Configuration
+
+Roundhouse reads one YAML file, `roundhouse.yaml` by default. Set another
+path with `-config` or `ROUNDHOUSE_CONFIG`. The fully commented example is
+[`roundhouse.example.yaml`](../roundhouse.example.yaml).
+
+```bash
+roundhouse check -config roundhouse.yaml   # validate without starting
+```
+
+## Environment variables
+
+Any value can reference the environment:
+
+| Syntax | Meaning |
+|---|---|
+| `${NAME}` | Required. A missing or empty variable stops startup, so a forgotten secret never becomes an empty key. |
+| `${NAME:-default}` | Optional, with a default (which may be empty). |
+| `$${` | A literal `${`. |
+
+### Secret managers
+
+Any value can also come from a secret manager or a mounted file:
+
+| Syntax | Reads |
+|---|---|
+| `${file:/run/secrets/openai}` | A file, trimmed (Docker and Kubernetes secrets). |
+| `${vault:secret/openai#api_key}` | HashiCorp Vault KV v2 at `VAULT_ADDR`, with `VAULT_TOKEN` (or `VAULT_TOKEN_FILE`, and `VAULT_NAMESPACE`). |
+| `${aws-sm:prod/openai#api_key}` | AWS Secrets Manager, with the default AWS credentials and region. |
+| `${gcp-sm:projects/my-proj/secrets/openai}` | Google Secret Manager (latest version unless one is given), with the default Google credentials. |
+
+`#field` picks a field when the secret is a JSON object. A reference that
+cannot be read stops startup and the error says which one and why.
+
+When the file uses any of these, Roundhouse reads them again every
+`server.secrets_refresh` (default `5m`, `0` turns it off) and puts changed
+provider keys and MCP server credentials into service without a restart:
+rotate a key in the secret manager and the gateway follows. Providers whose
+keys did not change keep their state (cooldowns, parked keys). Other
+changes to the file still need a restart.
+
+Durations are written as `500ms`, `30s`, `10m`, `6h` or `90d`.
+
+## server
+
+| Field | Default | |
+|---|---|---|
+| `listen` | `:8080` | Address to listen on. HTTP/1.1 and h2c. |
+| `max_body_bytes` | 32 MiB | Largest request body accepted. |
+| `shutdown_timeout` | `60s` | How long in-flight requests and streams get to finish on SIGTERM. |
+| `trust_request_id` | `false` | Use the client's `X-Request-Id` as the trace id in logs. |
+| `admin_token` | none | Turns on the admin API and the console, with the admin role. Use at least 32 random bytes (`openssl rand -hex 32`). |
+| `dashboard` | `true` | Serve the console at `/` (needs `admin_token` or `sso`). |
+| `metrics_token` | none | Turns on `GET /metrics`, protected by this bearer token. |
+| `secret_key` | none | Encrypts provider keys added from the console. At least 32 random characters (`openssl rand -hex 32`). Keep it outside the database and do not change it once keys are stored. |
+| `sso` | off | Sign in to the console with OpenID Connect. See below. |
+
+### Single sign-on
+
+```yaml
+server:
+  sso:
+    issuer: https://accounts.google.com      # or Okta, Entra ID, Keycloak, Auth0, Dex...
+    client_id: "${SSO_CLIENT_ID}"
+    client_secret: "${SSO_CLIENT_SECRET}"
+    redirect_url: https://llm.example.com/admin/sso/callback   # optional
+    allowed_domains: [ example.com ]
+    admins: [ "group:platform", "alice@example.com" ]
+    operators: [ "*@sre.example.com" ]
+    viewers: []
+    default_role: viewer                     # or none to refuse everyone not listed
+    session_ttl: 12h
+```
+
+Register `https://<gateway>/admin/sso/callback` as the redirect URI with
+your identity provider. If `redirect_url` is not set, it is built from the
+request's host. The flow is authorization code with PKCE; the ID token's
+signature, audience, expiry and nonce are checked, and unverified email
+addresses are refused.
+
+Role lists hold email addresses or globs (`*@example.com`) and groups
+(`group:name`, read from the `groups` claim, or `groups_claim`). The first
+list a person matches decides the role:
+
+| Role | Can |
+|---|---|
+| `viewer` | Read every page: overview, usage, request log (without stored prompts), provider health, settings. Change nothing. |
+| `operator` | Also read stored prompts and responses, create, change, rotate and revoke applications, and test providers and MCP servers. |
+| `admin` | Everything: providers, models, MCP servers, and the audit log. |
+
+The admin token keeps working as the admin role, for automation and as a
+way in if the identity provider is down; leave `admin_token` unset to allow
+SSO only. Sessions are a signed, HttpOnly cookie (signed with
+`secret_key`); changes are only accepted from the console's own origin.
+
+### Audit log
+
+Every change made through the admin API or the console, and every sign-in,
+is recorded with who made it, their role, the action, the result, the
+address it came from, and the request body with secrets (key values,
+headers, tokens) removed. Admins read it under **Access, Audit log** or at
+`GET /admin/api/audit?actor=&action=&before=`. It needs `database.url`;
+without it, entries go to the process log only.
+
+## Managing providers and models from the console
+
+Providers and models can live in this file, in the database (added from the
+console or the [settings API](api.md#providers-and-models)), or both.
+
+- Database entries take effect at once on every instance, without a
+  restart. Instances reload them every 30 seconds, and at once when Redis is
+  configured.
+- They need `database.url`, `server.admin_token` and `server.secret_key`.
+- Provider keys are encrypted with AES-256-GCM under `server.secret_key`
+  before they are stored, and are never shown again (the console shows a
+  hint such as `sk-...4f2a`).
+- Entries in this file are read-only in the console, and a database entry
+  cannot reuse a name from the file.
+- Every change is validated together with the rest of the configuration;
+  a change that would leave a model pointing at a missing provider, or a
+  provider without keys, is refused and nothing changes.
+- With the console in use, `providers` and `models` in this file may be
+  empty.
+
+## log
+
+`level`: `debug`, `info` (default), `warn` or `error`. Logs are JSON on
+stdout. Provider keys, virtual keys and webhook URLs are redacted by type.
+
+## providers
+
+A provider is one upstream account with a pool of keys.
+
+```yaml
+providers:
+  openrouter:
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    keys:
+      - { label: main, value: "${OPENROUTER_API_KEY}" }
+      - "${OPENROUTER_API_KEY_2}"          # label generated
+    headers: { X-Title: "Roundhouse" }   # sent with every request
+```
+
+| Field | Applies to | |
+|---|---|---|
+| `type` | all | `openai_compat`, `anthropic`, `azure_openai` or `bedrock`. See [providers](providers.md). |
+| `base_url` | all (optional for anthropic and bedrock) | The API root, for example `https://api.openai.com/v1`. |
+| `keys` | all but bedrock | Strings or `{label, value}`. Labels appear in the console and logs instead of the key. |
+| `headers` | all | Extra headers for every upstream request. |
+| `timeouts.connect` | all | TCP and TLS connect timeout. Default `5s`. |
+| `prices` | all | USD per million tokens by upstream model: `{input, output, cached_input}`. Overrides synced prices. |
+| `pricing_sync` | all | `openrouter` or `none`. Defaults to `openrouter` for openrouter.ai URLs. |
+| `api_version` | azure, anthropic | Azure `api-version` (default `2024-10-21`) or `anthropic-version` (default `2023-06-01`). |
+| `max_tokens` | anthropic, bedrock | Sent when an OpenAI-format request sets no limit. Default 8192. |
+| `region`, `auth` | bedrock | AWS region. `auth.mode` is `iam_role` (default), `env`, `profile` (with `auth.profile`) or `static` (with `access_key_id`, `secret_access_key` and an optional `session_token`). |
+
+## models
+
+The names your applications ask for. Each name maps to ordered targets.
+
+```yaml
+models:
+  smart:
+    strategy: fallback
+    targets:
+      - { provider: anthropic, model: claude-sonnet-4-5, context_window: 200000 }
+      - { provider: openrouter, model: anthropic/claude-sonnet-4.5 }
+    retry: { max_attempts: 4 }
+    timeouts: { ttft: 30s, idle: 60s, total: 10m }
+    cache: { ttl: 1h, scope: key }
+    hedge: { after: auto }
+    fail_over_on: [ empty_reply, invalid_json ]
+  "openrouter/*":
+    targets: [ { provider: openrouter, model: "$1" } ]
+```
+
+| Field | Default | |
+|---|---|---|
+| `strategy` | `fallback` | `fallback` (as written), `weighted`, `lowest_latency`, `lowest_cost` or `adaptive`. See [architecture](architecture.md#strategies). |
+| `targets[].provider`, `targets[].model` | | Where to send the request. In a wildcard alias, `$1` is the part matched by `*`. |
+| `targets[].weight` | 1 | For `weighted`. `0` means only as a fallback. |
+| `targets[].context_window` | from the price catalogue | In tokens. Prompts that clearly will not fit skip the target. |
+| `retry.max_attempts` | 4 | Upstream calls per request, across all targets and keys. |
+| `timeouts.ttft` | `60s` | Streams: time to the first event. |
+| `timeouts.idle` | `90s` | Streams: longest gap between events. |
+| `timeouts.total` | `10m` | The whole request, every attempt included. |
+| `cache.ttl` | off | Exact-match cache for non-streaming requests. |
+| `cache.scope` | `key` | `key` keeps each application's answers to itself; `global` shares them. |
+| `cache.semantic.embedding_model` | off | Also reuse an answer for a later prompt that means the same thing. Prompts are embedded with this model name (one on this gateway that serves embeddings). See [semantic cache](#semantic-cache). |
+| `cache.semantic.threshold` | `0.95` | Cosine similarity needed to reuse an answer. Lower reuses more, and risks answering a slightly different question. |
+| `hedge.after` | off | A duration such as `2s`, or `auto` (1.5 times the first target's usual latency, between 200ms and 10s). If the first target has not answered by then, the next target is called too and the first answer wins. See [hedged requests](architecture.md#hedged-requests). |
+| `fail_over_on` | none | Successful replies that still move on to the next target: `empty_reply` (no text and no tool call) and `invalid_json` (the request set `response_format` to JSON and the reply is not JSON). Non-streaming requests only. |
+| `shadow.model`, `shadow.percent` | off | Copy this share of successful requests to another model name in the background, to compare it. See [shadow traffic](prompts.md#shadow-traffic). |
+
+Aliases are matched exactly first, then by wildcard.
+
+### Semantic cache
+
+```yaml
+models:
+  support:
+    targets: [ { provider: openai, model: gpt-5-mini } ]
+    cache: { ttl: 24h, semantic: { embedding_model: embed, threshold: 0.95 } }
+  embed:
+    targets: [ { provider: openai, model: text-embedding-3-small } ]
+```
+
+For a non-streaming chat or messages request that misses the exact cache,
+Roundhouse embeds the conversation (every turn with its role, up to the
+last 8,000 characters) through the `embed` model, and looks for a stored
+answer to a prompt with a similarity of at least `threshold`. The answer
+must also have been made with the same settings: tools, temperature,
+response format and every other field but the conversation, and within the
+same application unless `scope: global`. A hit returns the stored answer
+with `X-Gateway-Cache: semantic-hit` and `X-Gateway-Cache-Similarity`, and
+costs only the embedding.
+
+The embedding call goes through the gateway like any request (failover,
+budget, usage under the same application) but is not counted against the
+application's rate limits or model allow-list. Vectors are searched in
+memory and stored in Postgres, so every instance shares them; Postgres
+needs no extension. Clients can still send `X-Gateway-Cache: no-store` or
+`refresh`.
+
+## virtual_keys
+
+One key per application. Keys can live here or in the database (created
+from the console or the admin API). Both kinds work together.
+
+```yaml
+virtual_keys:
+  - name: billing-service
+    key_sha256: "${BILLING_SERVICE_KEY_SHA256}"   # from `roundhouse keygen -name billing-service`
+    models: [ "smart", "fast" ]
+    tags: { team: payments }
+    rpm: 600
+    tpm: 2000000
+    daily_budget_usd: 50
+    monthly_budget_usd: 1000
+    budget_mode: hard
+    allow_overrides: false
+    expires_at: 2027-06-30T00:00:00Z
+```
+
+| Field | |
+|---|---|
+| `name` | Unique. Shown in usage and logs. |
+| `key_sha256` | SHA-256 of the key. The key itself is never stored. |
+| `models` | Allow-list of aliases (globs). Empty allows all. |
+| `tags` | Attached to every request. They override tags the client sends. |
+| `rpm`, `tpm` | Requests and tokens per minute. 0 means unlimited. |
+| `daily_budget_usd`, `monthly_budget_usd` | Spend per UTC day and month. |
+| `budget_mode` | `hard` (default) refuses with `429 insufficient_quota`. `soft` allows the request and adds `X-Gateway-Budget-Warning`. |
+| `allow_overrides` | Lets the key send `X-Gateway-Route` and `X-Gateway-No-Fallback`. |
+| `expires_at`, `disabled` | Turn the key off at a set time, or now. |
+| `mcp_tools` | MCP tools the application may use, globs on `server__tool`. Empty allows all. See [MCP gateway](mcp.md). |
+| `group` | The team or customer it belongs to (created in the console). |
+| `tier` | A tier whose limits fill in any of the above left at 0. |
+
+Applications created in the console can also get a private URL; see
+[connecting applications](api.md#connecting-applications). Keys in this file
+use the shared URL.
+
+### Teams, customers and tiers
+
+Applications can be grouped under a **team**, and teams under a
+**customer**, from the console (**Access, Teams and customers**) or the
+admin API. Each group has its own requests and tokens per minute and daily
+and monthly budgets, and they apply at every level: a request has to fit
+its application's limits, its team's and its customer's. A customer's
+spend includes all of its teams' applications, so one tenant's budget
+covers everything it runs.
+
+Every request from a grouped application carries the tags `team=<name>`
+and `customer=<name>` (plus any tags set on the groups), so **Usage and
+cost, Split by tag** reports spend per team or per customer.
+
+A **tier** is a named set of limits (for example free, pro, enterprise).
+An application on a tier uses the tier's limits for any of its own that
+are 0, so changing a tier changes every application on it at once.
+
+```bash
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/groups \
+  -d '{"name":"acme","kind":"customer","monthly_budget_usd":500}'
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/groups \
+  -d '{"name":"acme-support","kind":"team","parent":"acme","rpm":600}'
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/tiers \
+  -d '{"name":"pro","rpm":300,"tpm":1000000,"monthly_budget_usd":200}'
+curl -X PATCH -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/keys/support-bot \
+  -d '{"group":"acme-support","tier":"pro"}'
+```
+
+## guardrails
+
+Rules that check request text before it reaches a provider.
+
+```yaml
+guardrails:
+  - name: pii
+    action: redact
+    detectors: [email, credit_card, us_ssn]
+  - name: secrets
+    action: block
+    detectors: [aws_access_key, private_key, api_key]
+    patterns: [ "(?i)project nightingale" ]
+    models: [ "external-*" ]
+    keys: [ "support-*" ]
+```
+
+| Field | |
+|---|---|
+| `action` | `block` refuses the request with `400 guardrail_blocked`. `redact` replaces each match with `[REDACTED <detector>]` and sends the request on. |
+| `detectors` | Built in: `email`, `credit_card` (Luhn-checked), `us_ssn`, `aws_access_key`, `private_key` and `api_key` (OpenAI, Anthropic, OpenRouter, GitHub, Slack and Google key formats). |
+| `patterns` | Your own regular expressions, in RE2 syntax. |
+| `models`, `keys` | Globs limiting where the rule applies. Empty means everywhere. |
+
+Only text values are checked: message contents, system prompts and inputs.
+Identifiers such as `model`, `role` and tool ids are skipped, and so is
+image or file data. Blocked requests are recorded with the error class
+`guardrail_blocked` and cost nothing. Redactions are reported in the
+`X-Gateway-Guardrails` response header and counted in
+`roundhouse_guardrail_actions_total`.
+
+`prompt_injection` is also a built-in detector: it catches common attempts
+to override a system prompt ("ignore all previous instructions", "reveal
+your system prompt", "you are now DAN"). It is a cheap first line; an
+`llm_judge` rule catches what it misses.
+
+### External checkers
+
+Beyond patterns, a rule can ask another service:
+
+```yaml
+guardrails:
+  - name: moderation
+    type: openai_moderation             # any OpenAI-compatible /moderations endpoint
+    action: block
+    headers: { Authorization: "Bearer ${OPENAI_API_KEY}" }
+    categories: [ violence, self-harm ] # optional: only these
+    threshold: 0.7                      # optional: block at this category score
+  - name: pii
+    type: presidio                      # Microsoft Presidio Analyzer
+    action: redact                      # or block
+    url: http://presidio-analyzer:3000
+    entities: [ PERSON, PHONE_NUMBER, IBAN_CODE ]
+  - name: competitors
+    type: llm_judge                     # a model on this gateway decides
+    action: block
+    model: cheap
+    policy: "Questions about our competitors' products or prices."
+    mode: async                         # check in the background, alert, never block
+  - name: compliance
+    type: webhook                       # your own service
+    action: block
+    url: https://compliance.internal/check
+    headers: { Authorization: "Bearer ${COMPLIANCE_TOKEN}" }
+    stage: output                       # check replies instead of requests
+    on_error: block                     # if the service is down, refuse
+```
+
+| Field | Default | |
+|---|---|---|
+| `type` | `regex` | `regex`, `webhook`, `openai_moderation`, `presidio` or `llm_judge`. |
+| `stage` | `input` | `output` checks non-streaming replies before they are sent; a blocked reply becomes `400 guardrail_blocked_output` (its tokens are still recorded). Output rules can only block. |
+| `mode` | `blocking` | `async` runs the check in the background: the request is never delayed or blocked, and a finding is logged, counted and sent as a `guardrail_flag` alert. |
+| `on_error` | `allow` | What to do when the checker cannot answer in time: `allow` (and log), or `block`. |
+| `timeout` | `3s` | How long to wait for the checker. |
+
+A **webhook** receives `{"stage", "key", "model", "texts": [...]}` and
+answers `{"action": "allow" | "block", "reason": "..."}`; the reason is
+shown in the error. **openai_moderation** blocks what the endpoint flags
+(`url` defaults to OpenAI's, `model` to `omni-moderation-latest`).
+**presidio** sends each text to the Analyzer's `/analyze`, and blocks or
+replaces each finding with `[REDACTED <ENTITY>]`. **llm_judge** asks a chat
+model on this gateway, with temperature 0, whether the text breaks `policy`
+(it must answer ALLOW or BLOCK); the call is recorded under the same
+application. Blocking checkers run in parallel; their time adds to the
+request's latency.
+
+## payloads
+
+Stores the request and response body of each request (prompts and
+completions) in Postgres, so administrators can review them in the console's
+request log or through the admin API. Off by default.
+
+```yaml
+payloads:
+  enabled: true
+  max_bytes: 262144        # per request and per response (default 256 KiB)
+  retention: 30d           # default 30d; 0 keeps them
+  models: [ "smart" ]      # alias globs; empty = all
+  keys: [ "support-*" ]    # virtual key globs; empty = all
+```
+
+| Field | |
+|---|---|
+| `enabled` | Turn storage on. Needs `database.url`. |
+| `max_bytes` | Bodies longer than this are cut, and the cut is flagged. The client always gets the full response. |
+| `retention` | Stored bodies older than this are deleted every hour. |
+| `models`, `keys` | Limit storage to some models or applications. |
+
+- The request is stored after guardrails, so redacted text is stored in its
+  redacted form, and the text of a blocked request is not stored at all.
+- Streams are stored as the SSE events sent to the client. The console
+  joins them back into the answer.
+- Bodies are written in the same batches as usage records, off the request
+  path, and survive a Postgres outage through the spill files.
+- Stored prompts can contain personal or confidential data. Anyone with the
+  admin token can read them. Limit `keys` and `retention` to what you need.
+
+## reliability
+
+```yaml
+reliability:
+  retry_backoff: 200ms
+  retry_budget: { ratio: 1.0, min_per_second: 10 }
+  key_cooldown: { rate_limit_base: 1s, rate_limit_max: 2m, auth_failure: 10m, payment: 10m }
+  circuit_breaker:
+    enabled: true
+    window: 1m
+    min_requests: 5
+    failure_rate: 0.5
+    open_for: 30s
+    max_open_for: 5m
+```
+
+The values shown are the defaults. What each one does is described under
+[failover](architecture.md#failover).
+
+`retry_budget` caps the extra upstream calls (retries, failovers and hedges)
+made for each model name: over the last ten seconds, at most `ratio` times
+the number of requests, and always at least `min_per_second` a second. When
+the budget is spent, requests make one call and return its error instead of
+walking every target, so an outage does not multiply the load on providers
+that are already struggling. `ratio: 0` turns it off.
+
+## database and usage
+
+```yaml
+database:
+  url: "${DATABASE_URL}"   # postgres://user:pass@host:5432/roundhouse
+  max_conns: 10
+usage:
+  retention: 90d           # raw request rows (default: keep forever); hourly totals are always kept
+  log_requests: true       # also log one line per request
+  spill_dir: /var/lib/roundhouse/spill
+  queue_size: 10000
+  batch_size: 1000
+  flush_interval: 500ms
+```
+
+Without a database, records go only to the log and to `/metrics`, and the
+console's usage pages are empty. Migrations run at startup.
+
+## pricing
+
+`sync_interval` (default `6h`) sets how often prices and context windows are
+loaded from OpenRouter's public model list. Prices set under a provider's
+`prices` always win.
+
+## cache
+
+Limits for the in-memory response cache: `max_bytes` (default 256 MiB) and
+`max_entry_bytes` (default 1 MiB). Caching itself is turned on per model.
+With Redis configured, the cache lives in Redis.
+
+## alerts
+
+```yaml
+alerts:
+  cooldown: 30m
+  budget_thresholds: [0.8, 1]
+  error_rate: { threshold: 0.25, window: 5m, min_requests: 20 }
+  spend_spike: { factor: 3, min_usd: 1 }   # factor 0 turns it off
+  forecast: true                           # alert when a monthly budget will be exceeded
+  webhooks:
+    - url: "${SLACK_WEBHOOK_URL}"
+      format: slack          # slack | json
+      events: [key_parked, circuit_open, budget_threshold, error_spike]
+```
+
+The events are listed under [alerts](operations.md#alerts).
+
+## tracing
+
+```yaml
+tracing:
+  endpoint: http://otel-collector:4318   # OTLP/HTTP
+  sample_ratio: 1.0
+  service_name: roundhouse
+  headers: { x-honeycomb-team: "${HONEYCOMB_API_KEY}" }
+```
+
+## redis
+
+```yaml
+redis:
+  url: "${REDIS_URL}"   # redis://:password@redis:6379/0 or rediss://
+  prefix: "rh:"
+```
+
+Needed only to run several instances as one. See
+[several instances](deployment.md#several-instances).
+
+## clickhouse
+
+```yaml
+clickhouse:
+  url: http://clickhouse:8123
+  database: default
+  table: roundhouse_requests
+  user: roundhouse
+  password: "${CLICKHOUSE_PASSWORD}"
+```
+
+Sends a copy of every request record to ClickHouse for analytics. See
+[ClickHouse](operations.md#clickhouse).
+
+---
+Source: https://roundhouse.drk1rd.com/docs/providers/
+
+# Providers
+
+Every provider has one of five types. Any client format can be served by any
+provider type, so one model name can fail over from Anthropic to Bedrock to
+OpenRouter. The client always gets the format it asked for.
+
+| Type | Covers |
+|---|---|
+| `openai_compat` | Anything with an OpenAI-compatible API: OpenAI, OpenRouter, Gemini, Groq, Together, Fireworks, DeepSeek, Mistral, Cohere, xAI, Cerebras, Perplexity, Hugging Face, vLLM, Ollama, LM Studio and others |
+| `anthropic` | The Anthropic API |
+| `azure_openai` | Azure OpenAI deployments |
+| `bedrock` | Amazon Bedrock through the Converse API |
+| `vertex` | Google Vertex AI (Gemini and the partner models it serves), with Google credentials |
+
+## OpenAI-compatible
+
+```yaml
+providers:
+  openai:
+    type: openai_compat
+    base_url: https://api.openai.com/v1
+    keys: [ "${OPENAI_API_KEY}" ]
+  openrouter:
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    keys: [ "${OPENROUTER_API_KEY}" ]
+  gemini:
+    type: openai_compat
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    keys: [ "${GEMINI_API_KEY}" ]
+  groq:
+    type: openai_compat
+    base_url: https://api.groq.com/openai/v1
+    keys: [ "${GROQ_API_KEY}" ]
+  ollama:
+    type: openai_compat
+    base_url: http://ollama:11434/v1
+    keys: [ "ollama" ]    # ignored by Ollama, but a key is required
+```
+
+Chat requests pass through as raw bytes, so fields Roundhouse does not know
+about reach the provider untouched. Embeddings and the Responses API are sent
+to these providers too.
+
+OpenRouter reports the cost of each request, and Roundhouse records that
+figure. For other providers, cost comes from the price catalogue or from
+`prices`.
+
+## Anthropic
+
+```yaml
+providers:
+  anthropic:
+    type: anthropic
+    keys: [ "${ANTHROPIC_API_KEY}" ]
+    max_tokens: 8192    # used when an OpenAI-format request sets no limit
+```
+
+- Requests to `/v1/messages` (Claude Code, Anthropic SDKs) pass through
+  unchanged, including prompt caching, extended thinking and `anthropic-beta`
+  headers.
+- OpenAI-format chat requests are translated to Messages and back:
+  system prompts, images, tools, tool results, streaming and usage.
+
+## Azure OpenAI
+
+```yaml
+providers:
+  azure:
+    type: azure_openai
+    base_url: https://my-resource.openai.azure.com
+    api_version: "2024-10-21"
+    keys: [ "${AZURE_OPENAI_KEY}" ]
+models:
+  smart:
+    targets: [ { provider: azure, model: my-gpt-5-deployment } ]
+```
+
+Target models are deployment names. The key is sent in the `api-key` header.
+
+## Amazon Bedrock
+
+```yaml
+providers:
+  bedrock-us:
+    type: bedrock
+    region: us-east-1
+    auth: { mode: iam_role }
+    prices:
+      us.anthropic.claude-sonnet-4-5-20250929-v1:0: { input: 3, output: 15, cached_input: 0.3 }
+```
+
+- Target models are Bedrock model ids or inference profiles.
+- Requests use the Converse API and are signed with SigV4.
+- `auth.mode`:
+  - `iam_role` (default) and `env` use the AWS default chain: environment,
+    web identity, ECS task role, EC2 instance role.
+  - `profile` uses a named profile from the shared config.
+  - `static` uses `access_key_id`, `secret_access_key` and `session_token`.
+- `base_url` can point at a VPC endpoint.
+- Bedrock prices are not in the synced catalogue, so set `prices` to record
+  costs.
+
+## Google Vertex AI
+
+```yaml
+providers:
+  vertex:
+    type: vertex
+    project: my-gcp-project
+    region: us-central1          # or global
+    keys:                        # service-account JSON keys; omit to use default credentials
+      - { label: gateway-sa, value: "${VERTEX_SA_JSON}" }
+```
+
+Roundhouse uses Vertex AI's OpenAI-compatible endpoint, so chat requests
+(and anything that translates to chat) work with model ids such as
+`google/gemini-2.5-pro`. Each key is a service account's JSON key; it is
+exchanged for an access token, which is reused until it expires. Several
+service accounts spread load and fail over like several API keys. With no
+keys, the machine's Google credentials are used: workload identity on GKE,
+the metadata server on Compute Engine and Cloud Run, or
+`GOOGLE_APPLICATION_CREDENTIALS`. `base_url` is set from the project and
+region; give it only to use another endpoint.
+
+## Other presets in the console
+
+The console's **Add provider** list fills in the address for OpenAI,
+Anthropic, OpenRouter, Gemini, Groq, Mistral, DeepSeek, Together, xAI,
+Cohere, Fireworks, Cerebras, Perplexity, Hugging Face, Azure OpenAI,
+Bedrock and Vertex AI, and for self-hosted vLLM, Ollama and LM Studio.
+
+## Translation between formats
+
+| Client format | To `anthropic` or `bedrock` | To `openai_compat` or `azure_openai` |
+|---|---|---|
+| OpenAI chat | Translated | Passed through |
+| Anthropic Messages | Passed through (`anthropic`) or translated (`bedrock`) | Translated |
+| Embeddings | Target skipped | Passed through |
+| Responses API | Target skipped | Passed through (`openai_compat`) |
+
+When Anthropic Messages requests are translated to OpenAI chat:
+
+- Text, images, PDFs, tools, tool results, streaming and usage carry over.
+- Thinking blocks and `cache_control` markers are dropped.
+- Anthropic server tools, such as web search, are refused, so the request
+  fails over to a target that can run them.
+
+## Claude Code
+
+```bash
+export ANTHROPIC_BASE_URL=https://llm.example.com
+export ANTHROPIC_AUTH_TOKEN=rh-live_...
+```
+
+Make the model names Claude Code asks for into aliases that fail over:
+
+```yaml
+models:
+  "claude-sonnet-4-5*":
+    targets:
+      - { provider: anthropic, model: claude-sonnet-4-5 }
+      - { provider: bedrock-us, model: us.anthropic.claude-sonnet-4-5-20250929-v1:0 }
+      - { provider: openrouter, model: anthropic/claude-sonnet-4.5 }
+```
+
+---
+Source: https://roundhouse.drk1rd.com/docs/migrating/
+
+# Moving services onto Roundhouse
+
+Services that already call an OpenAI-compatible or Anthropic API change only
+their base URL and key.
+
+## 1. Keep today's model names
+
+Add the model names your services use now as aliases, so no service code
+changes:
+
+```yaml
+models:
+  gpt-5-mini:
+    targets:
+      - { provider: openai, model: gpt-5-mini }
+      - { provider: openrouter, model: openai/gpt-5-mini }
+  claude-sonnet-4-5:
+    targets:
+      - { provider: anthropic, model: claude-sonnet-4-5 }
+      - { provider: bedrock-us, model: us.anthropic.claude-sonnet-4-5-20250929-v1:0 }
+```
+
+Later you can move services to role names such as `smart`, `fast` or
+`cheap`, and change what those mean in one place.
+
+## 2. One key per service
+
+Create a key for each service in the console (API keys, then New key) or
+with the admin API. Usage is split by service from the first request. Add
+tags such as `team` or `env` to group services in reports.
+
+## 3. Change the base URL
+
+| Client | Setting |
+|---|---|
+| OpenAI SDKs | `base_url="https://llm.example.com/v1"`, `api_key="rh-live_..."` |
+| Anthropic SDKs | `base_url="https://llm.example.com"`, `api_key="rh-live_..."` |
+| Claude Code | `ANTHROPIC_BASE_URL=https://llm.example.com`, `ANTHROPIC_AUTH_TOKEN=rh-live_...` |
+| LangChain, LlamaIndex, Vercel AI SDK | Their OpenAI provider with the base URL and key above |
+| Anything using `OPENAI_BASE_URL` | `OPENAI_BASE_URL=https://llm.example.com/v1`, `OPENAI_API_KEY=rh-live_...` |
+
+## 4. Move one service first
+
+Pick a low-risk service, switch it, and compare its error rate, latency and
+spend in the console with what you saw before. Then move the rest.
+
+## 5. Take provider keys out of services
+
+Once every service goes through Roundhouse, the provider keys exist only in
+Roundhouse. Rotate them at the providers so the old copies in services stop
+working.
+
+## Coming from another gateway
+
+- **LiteLLM proxy.** `model_list` entries become `models` aliases with
+  targets. Router fallbacks become extra targets on the same alias.
+  LiteLLM virtual keys become Roundhouse keys. Applications keep their
+  OpenAI-compatible calls.
+- **Direct OpenRouter use.** Keep OpenRouter as one provider and add a
+  wildcard alias `"openrouter/*"` so existing model ids keep working while
+  you add direct providers as fallbacks.
+
+---
+Source: https://roundhouse.drk1rd.com/docs/api/
+
+# API
+
+## Connecting applications
+
+Each application (or tenant) can reach Roundhouse in one of three ways,
+chosen per application in the console (Applications, then Connect) or with
+`POST /admin/api/keys/{name}/endpoint`:
+
+| Mode | Base URL | Credential |
+|---|---|---|
+| Shared URL with an API key (`off`, the default) | `https://llm.example.com/v1` | The application's key |
+| Private URL with an API key (`url_and_key`) | `https://llm.example.com/e/rhe_.../v1` | The application's key. A key of another application is refused on this URL. |
+| Private URL only (`url_only`) | `https://llm.example.com/e/rhe_.../v1` | None: the URL is the credential. For tools that cannot send headers. |
+
+- Private URLs contain 192 random bits. Only their SHA-256 is stored, so the
+  full URL is shown once, when it is made.
+- Only the model endpoints are reachable under a private URL.
+- Anthropic clients use the private URL without `/v1` as their base URL.
+- Whatever the mode, requests are counted against the application, with its
+  limits, budgets, tags and allowed models.
+
+```bash
+# Give an application a private URL that also needs its key
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/keys/acme-corp/endpoint \
+  -d '{"mode":"url_and_key"}'
+# -> {"endpoint_path": "/e/rhe_.../v1", ...}  (shown once)
+
+# Switch to URL only (same URL), make a new URL, or remove it
+-d '{"mode":"url_only"}'
+-d '{"mode":"url_only","regenerate":true}'
+-d '{"mode":"off"}'
+```
+
+## Model endpoints
+
+Authenticate with a virtual key: `Authorization: Bearer rh-live_...`, or
+`x-api-key: rh-live_...` for Anthropic clients. With a private URL, send the
+same requests to `/e/rhe_.../v1/...`.
+
+| Endpoint | |
+|---|---|
+| `POST /v1/chat/completions` | OpenAI chat, streaming and non-streaming. Unknown fields pass through. |
+| `POST /v1/messages` | Anthropic Messages, streaming and non-streaming. |
+| `POST /v1/messages/count_tokens` | A local estimate. No upstream call. |
+| `POST /v1/embeddings` | Sent to providers that offer embeddings. Others are skipped. |
+| `POST /v1/responses` | OpenAI Responses API, sent to providers that offer it. Others are skipped. |
+| `GET /v1/models` | The model names this key may use. |
+| `POST /v1/images/generations`, `POST /v1/images/edits` | Image generation and edits (multipart), sent to OpenAI-compatible providers, with failover. |
+| `POST /v1/audio/speech` | Text to speech; the audio is returned as the provider sent it. |
+| `POST /v1/audio/transcriptions`, `POST /v1/audio/translations` | Speech to text (multipart uploads). The `model` field is rewritten for each target, so failover works. |
+| `POST /v1/rerank` | Reranking (Cohere, Jina, vLLM and other `/rerank` APIs). |
+| `/v1/files`, `/v1/batches` | The OpenAI Files and Batch APIs. See [batches](#files-and-batches). |
+| `POST /mcp` | The [MCP gateway](mcp.md). |
+
+Images, audio and rerank are routed by model name with the same failover,
+limits, budgets and recording as chat. Tokens are taken from the usage the
+provider reports (input and output tokens for images and newer audio
+models, billed search units for Cohere rerank); set `prices` on the
+provider for endpoints the price catalogue does not cover.
+
+### Files and batches
+
+```yaml
+batches:
+  provider: openai     # the provider account that holds files and batches
+  discount: 0.5        # batch price factor (default 0.5)
+```
+
+`POST /v1/files` uploads to `batches.provider` (a key with
+`allow_overrides` may pick another with `X-Gateway-Provider`), and the
+gateway remembers which provider and key hold each file and batch, and
+which application created it. Every later call (`GET /v1/files/{id}`,
+`/content`, `DELETE`, `POST /v1/batches`, `GET /v1/batches/{id}`,
+`/cancel`) goes to the same account, and an application only ever sees its
+own files and batches; `GET /v1/files` and `GET /v1/batches` list them.
+
+When a batch completes (seen by a client reading it, or by a check every
+two minutes), Roundhouse reads its output file once and records the tokens
+per model against the application, priced at `discount` times the normal
+price. Batch spend counts toward budgets and shows in usage reports with
+endpoint `batch`. Needs `database.url`.
+
+### Request headers
+
+| Header | |
+|---|---|
+| `X-Gateway-Tags: feature=summarize,env=prod` | Tags for this request. Tags set on the key win. |
+| `X-Gateway-Cache: no-store` or `refresh` | Skip the response cache, or fetch a fresh answer and store it. |
+| `X-Gateway-Route: anthropic/claude-sonnet-4-5` | Use only this target. It must be one of the model's configured targets. Needs `allow_overrides` on the key. |
+| `X-Gateway-No-Fallback: true` | Try only the first target in strategy order. Needs `allow_overrides` on the key. |
+| `traceparent` | Continue the client's trace. |
+
+### Response headers
+
+| Header | |
+|---|---|
+| `X-Request-Id` | The request's id, also used in the console and the admin API. |
+| `X-Gateway-Provider`, `X-Gateway-Upstream-Model` | What served the request. |
+| `X-Gateway-Attempts` | Upstream calls made. |
+| `X-Gateway-Cost-USD` | Cost, when known at response time (non-streaming). |
+| `X-Gateway-Cache` | `hit` or `miss` for models with caching. |
+| `X-Gateway-Guardrails` | What a guardrail redacted, for example `redacted: pii/email=1`. |
+| `X-Gateway-Budget-Warning` | The key is over a soft budget. |
+| `x-ratelimit-*` | Remaining requests and tokens for keys with limits. |
+
+### Errors
+
+Errors use the OpenAI shape on OpenAI endpoints and the Anthropic shape on
+`/v1/messages`:
+
+```json
+{"error": {"message": "...", "type": "rate_limit_error", "param": null, "code": "rate_limited"}}
+```
+
+| Status | Type / code | When |
+|---|---|---|
+| 400 | `invalid_request_error` | Bad request, unknown route target, or `guardrail_blocked` |
+| 401 | `authentication_error` | Missing, unknown, expired or disabled key |
+| 403 | `permission_error` | Model not allowed for this key, or `overrides_not_allowed` |
+| 404 | `not_found_error` / `model_not_found` | No alias matches the model name |
+| 429 | `rate_limit_error` | The key's `rpm` or `tpm` was reached, or every provider key is resting. `Retry-After` is set. |
+| 429 | `insufficient_quota` | The key's hard budget is spent |
+| 502, 503, 504 | `api_error` | Every target failed. The message names the last failure. |
+
+A provider's 4xx that is the client's fault (a bad parameter, for example) is
+returned as is, without failover.
+
+## Admin API
+
+All admin endpoints need `Authorization: Bearer <server.admin_token>`. The
+usage and request endpoints also need a database.
+
+### Keys
+
+```bash
+# Create. The secret is in the response, once.
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/keys \
+  -d '{"name":"billing-service","models":["smart"],"tags":{"team":"payments"},"rpm":600,"daily_budget_usd":50}'
+
+# List, with today's and this month's spend
+curl -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/keys
+
+# Change limits
+curl -X PATCH -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/keys/billing-service \
+  -d '{"rpm":1200,"allow_overrides":true}'
+
+# Rotate. The old secret keeps working for the grace period.
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/keys/billing-service/rotate \
+  -d '{"grace_period":"24h"}'
+
+# Revoke
+curl -X DELETE -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/keys/billing-service
+```
+
+Key fields: `name`, `models`, `tags`, `rpm`, `tpm`, `daily_budget_usd`,
+`monthly_budget_usd`, `budget_mode`, `expires_at`, `disabled`,
+`allow_overrides`. Keys defined in the config file are listed but read-only.
+
+### Usage
+
+`GET /admin/api/usage` returns totals: requests, errors, fallbacks, cache
+hits, tokens, cost, average latency and time to first token.
+
+| Parameter | |
+|---|---|
+| `group_by` | Any of `key`, `model`, `provider`, `upstream_model`, `hour`, `day` |
+| `key`, `model`, `provider` | Filters |
+| `from`, `to` | RFC 3339 times or dates. Default: the last 7 days. |
+
+`GET /admin/api/usage/tags?tag=team` returns totals per tag value. Add
+`group_by=key` to split them by application.
+
+```bash
+curl -H "Authorization: Bearer $ADMIN" "https://llm.example.com/admin/api/usage?group_by=key,provider"
+curl -H "Authorization: Bearer $ADMIN" "https://llm.example.com/admin/api/usage?group_by=day,model&key=billing-service&from=2026-12-01"
+```
+
+### Requests
+
+`GET /admin/api/requests` is the request log, newest first. Filters: `key`,
+`model`, `provider`, `status`, `error_class`, `tag=k:v`, `fallback=true`,
+`since`, `before` and `limit`. Page with the returned `next_before`.
+
+`GET /admin/api/requests/{id}` returns one request with its full attempt
+chain, skipped targets included.
+
+### Providers and models
+
+Providers and models added here are stored in the database and take effect
+immediately, without a restart. Entries from the config file are listed
+with `"source": "config"` and cannot be changed here.
+
+| Endpoint | |
+|---|---|
+| `GET /admin/api/settings/providers` | Every provider with its settings, key labels and hints, and the models using it |
+| `POST /admin/api/settings/providers` | Add a provider with its keys |
+| `PUT /admin/api/settings/providers/{name}` | Change a provider's settings (keys are kept) |
+| `DELETE /admin/api/settings/providers/{name}` | Remove a provider that no model uses |
+| `POST /admin/api/settings/providers/{name}/keys` | Add a key: `{"label": "...", "value": "..."}` |
+| `DELETE /admin/api/settings/providers/{name}/keys/{label}` | Remove a key |
+| `POST /admin/api/settings/providers/{name}/test` | Check each key with a free read-only call, and list the provider's models |
+| `POST /admin/api/settings/test-provider` | The same check before saving (body as for adding) |
+| `GET /admin/api/settings/models` | Every model alias with its targets |
+| `POST /admin/api/settings/models` | Add a model alias |
+| `PUT /admin/api/settings/models/{alias}` | Replace a model alias's settings |
+| `DELETE /admin/api/settings/models/{alias}` | Remove a model alias |
+
+```bash
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/settings/providers -d '{
+  "name": "mistral", "type": "openai_compat", "base_url": "https://api.mistral.ai/v1",
+  "keys": [{"label": "prod", "value": "..."}, {"label": "spare", "value": "..."}]
+}'
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/settings/models -d '{
+  "alias": "docs-search", "strategy": "fallback",
+  "targets": [{"provider": "mistral", "model": "mistral-large-latest"},
+              {"provider": "openrouter", "model": "mistralai/mistral-large"}],
+  "cache_ttl": "1h"
+}'
+```
+
+Provider fields: `type`, `base_url`, `headers`, `api_version`, `max_tokens`,
+`pricing_sync`, `prices`; for Bedrock `region`, `auth_mode`,
+`auth_profile` and `aws` (`access_key_id`, `secret_access_key`). Model
+fields: `strategy`, `targets` (`provider`, `model`, `weight`,
+`context_window`), `max_attempts`, `ttft`, `idle`, `total`, `cache_ttl`,
+`cache_scope`. A change that would make the configuration invalid is
+refused with `400 invalid_configuration`. Adding keys needs
+`server.secret_key`.
+
+### Stored payloads
+
+`GET /admin/api/requests/{id}/payload` returns the stored request and
+response bodies when [payload logging](configuration.md#payloads) is on:
+
+```json
+{"request_id": "...", "created_at": "...", "request": "{...}", "response": "{...}",
+ "request_truncated": false, "response_truncated": false}
+```
+
+It answers 404 with code `payload_logging_off` when the feature is off, and
+`payload_not_stored` when this request was not covered.
+
+### Providers
+
+`GET /admin/api/providers` returns each provider key's state (healthy,
+cooling down or parked), requests in flight and last error, and each
+target's circuit state and measured latency.
+
+## Health and metrics
+
+| Endpoint | |
+|---|---|
+| `GET /healthz` | The process is up. |
+| `GET /readyz` | Ready for traffic. Reports whether the database and Redis answer, and returns 503 while draining on shutdown. |
+| `GET /metrics` | Prometheus metrics. Needs `server.metrics_token`. See [operations](operations.md#metrics). |
+
+---
+Source: https://roundhouse.drk1rd.com/docs/mcp/
+
+# MCP gateway
+
+Roundhouse can sit in front of your MCP (Model Context Protocol) servers the
+same way it sits in front of model providers. Applications connect to one
+MCP endpoint with their own API key. Roundhouse:
+
+- lists the tools of every MCP server behind it together, named
+  `server__tool` (for example `github__create_issue`);
+- shows each application only the tools it is allowed to use, and refuses
+  calls to any other;
+- adds each server's credentials, so applications never hold them;
+- records every tool call in the request log and usage reports, like a
+  model request: application, tags, tool, server, status and duration, and
+  the arguments and result if [payload logging](configuration.md#payloads)
+  is on for that application.
+
+## Connecting an application
+
+The endpoint is `https://llm.example.com/mcp`, speaking the Streamable HTTP
+transport (JSON-RPC over POST). Authenticate with the application's key:
+
+```json
+{
+  "mcpServers": {
+    "roundhouse": {
+      "url": "https://llm.example.com/mcp",
+      "headers": { "Authorization": "Bearer rh-live_..." }
+    }
+  }
+}
+```
+
+An application with a private URL uses `<private URL>/mcp` instead, with or
+without its key depending on its [connection mode](api.md#connecting-applications).
+
+The gateway is stateless: it does not issue session ids and does not offer
+a server-to-client stream, so `GET /mcp` answers 405, as the transport
+allows. It supports `initialize`, `ping`, `tools/list` and `tools/call`;
+`resources/list` and `prompts/list` answer with empty lists.
+
+## Adding MCP servers
+
+From the console: **Configuration, MCP servers, Add MCP server**. Give it a
+name (the tool prefix), its Streamable HTTP URL and any headers it needs,
+such as `Authorization`. **Test connection** lists its tools before you save.
+Headers are stored encrypted under `server.secret_key` and are never shown
+again. Changes apply at once on every instance.
+
+Or in the config file:
+
+```yaml
+mcp_servers:
+  github:
+    url: https://api.githubcopilot.com/mcp/
+    headers: { Authorization: "Bearer ${GITHUB_MCP_TOKEN}" }
+    tools: [ "get_*", "search_*", "list_*" ]   # offer only these; empty = all
+  docs:
+    url: http://docs-mcp:8000/mcp
+```
+
+`tools` limits what a server offers to anyone. Servers that only run over
+stdio can be put behind an HTTP bridge such as `supergateway` or
+`mcp-proxy`.
+
+## Limiting tools per application
+
+Each application has **Allowed MCP tools**: globs on `server__tool`. Empty
+allows every tool the servers offer.
+
+```yaml
+virtual_keys:
+  - name: support-bot
+    key_sha256: ...
+    mcp_tools: [ "docs__*", "github__get_issue" ]
+```
+
+From the admin API, set `mcp_tools` on `POST /admin/api/keys` or
+`PATCH /admin/api/keys/{name}`.
+
+## What is recorded
+
+Each `tools/call` becomes a request record with endpoint `mcp`, model
+`server__tool`, provider `server`, and status:
+
+| Status | Meaning |
+|---|---|
+| `ok` | The server ran the tool. If the tool itself reported a failure (`isError`), the error class is `tool_error`. |
+| `error`, `tool_not_allowed` | The application may not use that tool. The server was not called. |
+| `error`, `unknown_tool` | No such server or tool. |
+| `error`, `tool_rpc_error` | The server answered with a JSON-RPC error. |
+| `error`, `upstream_error` | The server could not be reached or failed. |
+
+Filter the request log by endpoint, or group usage by application and model
+to see which tools each application calls.
+
+## Admin API
+
+| Method and path | |
+|---|---|
+| `GET /admin/api/settings/mcp` | Servers, their tools, connection state and header hints. `?refresh=1` asks every server again. |
+| `POST /admin/api/settings/mcp` | Add: `{"name", "url", "headers": {...}, "tools": [...]}`. |
+| `PUT /admin/api/settings/mcp/{name}` | Change. Omit `headers` to keep the stored ones. |
+| `DELETE /admin/api/settings/mcp/{name}` | Remove. |
+| `POST /admin/api/settings/mcp/{name}/refresh` | List the server's tools again. |
+| `POST /admin/api/settings/test-mcp` | Connect to an unsaved server and list its tools. |
+
+---
+Source: https://roundhouse.drk1rd.com/docs/prompts/
+
+# Prompts, shadow traffic and feedback
+
+Three tools to change what applications get without changing their code,
+and to know whether the change was better.
+
+## Prompt templates
+
+A prompt is a named, versioned set of messages kept in the gateway. An
+application refers to it instead of carrying the instructions itself:
+
+```json
+{
+  "prompt": { "id": "support-reply", "variables": { "company": "Northwind", "name": "Ana" } },
+  "messages": [ { "role": "user", "content": "My order is late." } ]
+}
+```
+
+The template's messages, with `{{company}}` and `{{name}}` filled in, go
+before the request's own; for Anthropic-format requests, system messages
+go to `system`. A template can also give the model name and parameters
+such as `temperature`, used when the request has none. A missing variable
+is refused with a 400 that names it.
+
+Manage prompts under **Configuration, Prompts** or the admin API:
+
+| | |
+|---|---|
+| `POST /admin/api/prompts` | `{"name", "description", "template": {"messages": [...], "model", "params"}}`. Version 1 is live. |
+| `POST /admin/api/prompts/{name}/versions` | `{"template", "note"}`: a new version, not live yet. |
+| `PUT /admin/api/prompts/{name}/release` | `{"live_version", "canary_version", "canary_percent"}`. |
+| `GET /admin/api/prompts`, `DELETE /admin/api/prompts/{name}` | |
+
+**Canaries.** Release a new version to a share of traffic first: with
+`canary_version: 2, canary_percent: 10`, one request in ten uses version 2
+and the rest the live version. A request can pin a version with
+`"version": 2`.
+
+Every request that uses a prompt is tagged `prompt=<name>` and
+`prompt_version=<n>`, so **Usage and cost, Split by tag** compares versions
+on cost, tokens and errors, and feedback compares them on outcome.
+
+## Shadow traffic
+
+```yaml
+models:
+  support:
+    targets: [ { provider: openai, model: gpt-5 } ]
+    shadow: { model: candidate, percent: 5 }
+  candidate:
+    targets: [ { provider: anthropic, model: claude-sonnet-4-5 } ]
+```
+
+After a successful request, `percent` of the time, Roundhouse sends a copy
+to the `candidate` model in the background (never streamed) and discards
+the answer. The client is not delayed and never sees it. The copy is
+recorded under the same application with the tags `shadow=candidate` and
+`shadow_of=<original request id>`, and its prompt and answer are stored if
+payload logging is on, so the two answers can be compared side by side.
+Shadow copies cost real tokens and count toward the application's budget.
+**Monitoring, Experiments** shows shadow volume, errors and spend.
+
+## Feedback
+
+Applications report how a request went:
+
+```bash
+curl https://llm.example.com/v1/feedback -H "Authorization: Bearer rh-live_..." \
+  -d '{"request_id": "<the X-Request-Id of the request>", "score": 1, "comment": "solved it"}'
+```
+
+The score is any number your application uses (thumbs as 1 and -1, or 1
+to 5). An application can only score its own requests; scoring again
+replaces the score. **Monitoring, Experiments** and
+`GET /admin/api/feedback?group_by=model|upstream_model|prompt_version|application`
+show the number of scored requests, the average score, and the average
+cost and latency of the same requests, so a cheaper model or a new prompt
+version can be judged on results as well as price.
+
+---
+Source: https://roundhouse.drk1rd.com/docs/operations/
+
+# Operations
+
+## Console
+
+Open the gateway's address in a browser and sign in with single sign-on
+(if `server.sso` is set) or `server.admin_token`. The console is built into
+the binary. What each person can do depends on their
+[role](configuration.md#single-sign-on).
+
+| Page | |
+|---|---|
+| Overview | Spend, requests, error rate, fallback rate, latency and tokens against the previous period; spend and requests over time; top applications, models and providers; recent failovers |
+| Usage and cost | Totals grouped by any mix of application, model, provider, upstream model, hour or day; split by a tag; CSV export |
+| Request log | Every request with filters. Open one to see each attempt, skipped targets and why, and, with payload logging on, the prompt and response as a conversation or raw JSON. |
+| Provider health | Each provider key's state, requests in flight and last error, and each model's circuit. Refreshed every 10 seconds. |
+| Providers | Add providers and keys, test keys, see which models use each provider. No restart. |
+| Models | Create model names and their ordered targets, strategies, timeouts and caching. No restart. |
+| MCP servers | Add MCP servers and their credentials, see their tools and connection state. See [MCP gateway](mcp.md). |
+| Applications | One entry per application or tenant: its key, how it connects (shared URL, private URL with key, private URL only), allowed models and MCP tools, limits, budgets and spend. Create, edit, rotate and revoke. |
+| Audit log | Who changed what, and every sign-in. Admins only. |
+
+The admin token is kept only in the browser tab's session storage; an SSO
+session is an HttpOnly cookie. Pages are
+served with a strict Content-Security-Policy and load nothing from other
+origins. Set `server.dashboard: false` to turn the console off and keep the
+admin API.
+
+## Metrics
+
+`GET /metrics` serves Prometheus metrics when `server.metrics_token` is set.
+
+```yaml
+scrape_configs:
+  - job_name: roundhouse
+    authorization: { credentials: "<metrics token>" }
+    static_configs: [ { targets: [ "roundhouse:8080" ] } ]
+```
+
+| Metric | Labels | |
+|---|---|---|
+| `roundhouse_requests_total` | key, route, provider, status | Requests by outcome |
+| `roundhouse_attempts_total` | route, provider, result | Upstream calls by result class |
+| `roundhouse_tokens_total` | key, route, provider, type | Prompt, completion, cached and reasoning tokens |
+| `roundhouse_cost_usd_total` | key, route, provider | Spend |
+| `roundhouse_request_duration_seconds` | route, provider, stream | Latency histogram |
+| `roundhouse_ttft_seconds` | route, provider | Time to first token histogram (streams) |
+| `roundhouse_provider_key_state` | provider, key, state | 1 for the current state: healthy, cooling or dead (parked) |
+| `roundhouse_provider_key_in_flight` | provider, key | Requests in flight |
+| `roundhouse_circuit_open` | provider, model | 1 while a circuit is open or half-open |
+| `roundhouse_cache_hits_total`, `_misses_total`, `_evictions_total`, `_entries`, `_bytes` | | Response cache |
+| `roundhouse_guardrail_actions_total` | rule, action | Blocks and redactions |
+| `roundhouse_usage_queue_depth`, `_written_total`, `_spilled_total`, `_replayed_total`, `_lost_total`, `_failed_batches_total` | | Usage writer |
+| `roundhouse_export_written_total`, `_dropped_total` | sink | ClickHouse export |
+
+Useful alerts beyond the built-in ones:
+
+```promql
+# Usage records are being lost
+increase(roundhouse_usage_lost_total[10m]) > 0
+# More than 5% of requests failed after every fallback
+sum(rate(roundhouse_requests_total{status="error"}[5m])) / sum(rate(roundhouse_requests_total[5m])) > 0.05
+```
+
+## Alerts
+
+Roundhouse posts alerts to Slack incoming webhooks, or as JSON to any URL.
+
+| Event | When |
+|---|---|
+| `key_parked`, `key_recovered` | A provider rejected a key (401, 403 or 402) and traffic moved off it; it works again |
+| `circuit_open`, `circuit_closed` | A model kept failing and traffic is skipping it; it recovered |
+| `budget_threshold` | A key crossed a share of its daily or monthly budget (80% and 100% by default) |
+| `error_spike` | A model's error rate after all fallbacks crossed the threshold |
+| `usage_spilling`, `usage_lost` | Postgres is unreachable and usage is going to disk; records could not be stored at all |
+| `spend_spike` | An application's last hour cost at least 3 times its usual hour (the average of the previous 7 days) and at least $1. Checked every 10 minutes. |
+| `budget_forecast` | An application, team or customer is on track to exceed its monthly budget at the last 7 days' pace; says when it runs out. At most once a day each. |
+
+Each alert (event and subject) is sent at most once per `alerts.cooldown`.
+Every alert is also logged. Webhook URLs are treated as secrets.
+
+## Forecasts
+
+The **Overview** page shows each application's, team's and customer's spend
+so far this month, its average daily spend over the last 7 days, the
+projected month-end total at that pace, and its monthly budget: over
+budget, with the day it runs out, or the share of the budget it will use.
+The same data is at `GET /admin/api/forecast`.
+
+## Tracing
+
+Set `tracing.endpoint` to an OTLP/HTTP collector (Jaeger, Tempo, Honeycomb,
+Grafana Cloud and others).
+
+- Every model request is a span with the key, tags, model, the provider and
+  model that served it, status, tokens, cost and time to first token.
+- Each upstream attempt is a child span. Skipped targets are span events.
+- A client's `traceparent` is continued.
+- Prompt and response text is never put on spans.
+
+## Logs
+
+JSON on stdout. With `usage.log_requests` on, each request is one line with
+its id, key, model, provider, status, tokens, cost and latency. Provider
+keys, virtual keys and webhook URLs never appear in logs.
+
+## ClickHouse
+
+Set `clickhouse.url` to send a copy of every request record to ClickHouse
+for analytics alongside Postgres. Postgres stays the system of record:
+budgets and the console read from it.
+
+- At startup Roundhouse creates the table if it does not exist: a
+  MergeTree partitioned by month and ordered by key and time.
+- Records are inserted in batches of up to 1000, or every second, as
+  `JSONEachRow` over HTTP.
+- The export never blocks requests. If ClickHouse is down or slow, its
+  queue fills and records are dropped from the export (they stay in
+  Postgres). Drops are counted in `roundhouse_export_dropped_total`.
+
+```sql
+SELECT virtual_key, sum(cost_usd) AS spend
+FROM roundhouse_requests
+WHERE created_at > now() - INTERVAL 30 DAY
+GROUP BY virtual_key ORDER BY spend DESC;
+```
+
+## When Postgres is unavailable
+
+Requests keep working. Usage records wait in memory, then in spill files
+under `usage.spill_dir`, and are written when Postgres returns. A
+`usage_spilling` alert is sent. Keys created at runtime stay usable from the
+in-memory snapshot. Budgets keep counting in memory and are reconciled once
+the database is back.
+
+## Shutdown
+
+On SIGTERM, `/readyz` starts returning 503 so load balancers stop sending
+traffic. In-flight requests and streams get `server.shutdown_timeout` to
+finish, then queued usage records are flushed.
+
+---
+Source: https://roundhouse.drk1rd.com/docs/architecture/
+
+# Architecture
+
+Roundhouse is one Go binary. It holds no state that it cannot rebuild,
+apart from usage records waiting to be written. Postgres is the system of
+record for usage and for keys created at runtime. Redis is optional and
+only shares state between instances.
+
+```
+applications                      Roundhouse                           providers
+                       +--------------------------------+
+ billing-service --->  | auth, limits, budgets          |  ---> anthropic
+ support-bot     --->  | guardrails, cache              |  ---> bedrock-us
+ Claude Code     --->  | route: alias -> ordered targets|  ---> openrouter
+                       | call, fail over, stream        |  ---> azure
+                       | record usage (async)           |
+                       +--------------------------------+
+                                |             |
+                             Postgres       Redis (optional)
+```
+
+## A request, step by step
+
+1. **Authenticate.** The key's SHA-256 is looked up in an in-memory snapshot
+   of all keys, from the config file and the database. No database round
+   trip.
+2. **Resolve the model.** The alias, exact or wildcard, gives an ordered list
+   of targets (provider plus upstream model).
+3. **Check.** In order: is the model allowed for the key, do routing override
+   headers apply, do guardrails block or redact, is the key within its
+   `rpm`, `tpm` and budgets, and is there a cached answer.
+4. **Order the targets** with the model's strategy.
+5. **Call** the first usable target with the least busy usable key. On
+   failure, apply the failover rules below and move on.
+6. **Respond.** The response is converted to the client's format if the
+   provider uses another one. Streams are relayed event by event.
+7. **Record.** A usage record (key, tags, model, target, attempt chain,
+   tokens, cost, latency, time to first token) goes onto a queue. A
+   background writer batches records into Postgres.
+
+## Strategies
+
+| Strategy | Order of targets |
+|---|---|
+| `fallback` | As written in the config. |
+| `weighted` | Random, in proportion to `weight`. `weight: 0` targets are used only as fallbacks. |
+| `lowest_latency` | Fastest first, by measured time to first token for streams and total latency otherwise. New targets are tried first so they get measured, and now and then a random target goes first so a slow one gets measured again. |
+| `lowest_cost` | Cheapest first for this request's estimated tokens, using the price catalogue. |
+| `adaptive` | Best expected result first: measured latency, inflated by the recent error rate (a target failing 10% of attempts counts as three times slower). Unmeasured targets rank with the best so they get measured, and now and then a random target goes first. |
+
+## Failover
+
+| Upstream result | What Roundhouse does |
+|---|---|
+| 429 rate limited | That key rests: `Retry-After` if sent, otherwise 1s, 2s, 4s and so on, up to 2 minutes. Another key is tried. |
+| 401, 403 (bad key), 402 (out of credit) | That key is parked for 10 minutes, then one request probes it. An alert is sent. Another key is tried. |
+| 5xx | One retry after a short jittered wait, preferring another key, then the next target. |
+| Timeout or connection error | The next target. |
+| Prompt too long for the model | The next target with a larger `context_window`. |
+| Refused by a content filter | Returned to the client with code `content_filter`. |
+| Any other 4xx | Returned to the client: it is the request's fault, not the provider's. |
+| A 2xx that is not valid JSON | Treated as a 5xx. |
+| A 2xx that is empty, or not the JSON the request asked for | The next target, if the model lists it in `fail_over_on`. |
+
+Within a provider, each request goes to the usable key with the fewest
+requests in flight.
+
+**Circuit breakers.** Each (provider, model) pair has a breaker. By default it
+opens when at least half of five or more requests in the last minute failed
+with a 5xx, timeout or connection error. While it is open, the target is
+skipped without being called. After 30 seconds one request probes it.
+Success closes the breaker. Failure doubles the wait, up to 5 minutes.
+
+**Skipped targets.** A target is skipped when its circuit is open, all its
+keys are resting, the prompt clearly exceeds its context window, or it
+cannot serve the endpoint (embeddings on Anthropic, for example). Skips
+appear in the attempt chain with the reason. If every target was skipped
+for health or size, one is still tried, because a guess should not fail a
+request that might have worked. If every key is resting, the client gets a
+429 with `Retry-After` set to when the first key is back.
+
+**Attempt budget.** `retry.max_attempts` caps upstream calls per request
+across all targets and keys. `timeouts.total` caps the time.
+
+**Retry budget.** Across requests, `reliability.retry_budget` caps the
+calls beyond the first for each model name, by default to as many as there
+were requests in the last ten seconds (and at least 10 a second). During an
+outage that keeps upstream traffic at most about double, instead of
+`max_attempts` times. A request stopped by the budget shows a
+`retry_budget` skip in its attempt chain.
+
+## Hedged requests
+
+With `hedge` set on a model, Roundhouse calls the first target and, if it
+has not answered by the hedge delay, calls the next target as well. For a
+non-streaming request "answered" means the whole reply; for a stream it
+means the first event, the same commit point used for failover. The first
+good answer is sent to the client and the other call is cancelled. It
+appears in the attempt chain as `hedge_lost` and does not count against the
+key or the circuit.
+
+`hedge: { after: auto }` waits 1.5 times the first target's average latency
+(time to first token for streams), between 200ms and 10s, and 2s before
+anything has been measured. Hedging trades some extra upstream calls for a
+shorter tail: it helps most when a provider is occasionally slow rather
+than down. Hedge calls count against `max_attempts` and the retry budget.
+
+If the first target fails before the hedge is due, the request continues
+through normal failover.
+
+## Streams
+
+Roundhouse waits for the upstream's first event before it sends anything to
+the client. Until then a failure is invisible to the client, and the next
+target is tried. After the first event the stream is committed: if it then
+breaks, the client gets an SSE error event and the request is recorded as
+`partial`.
+
+Usage is always collected from streams. `stream_options.include_usage` is
+added to OpenAI-format requests, and the usage chunk is passed on only if
+the client asked for it.
+
+## Request bodies
+
+OpenAI-format requests sent to OpenAI-compatible providers are passed
+through as raw bytes. Only the `model` field is rewritten, so fields
+Roundhouse does not know about still reach the provider. Bodies are parsed
+fully only for translation between formats, for guardrails and for the
+cache key.
+
+## Usage storage
+
+- Records are written by a background writer in batches (`COPY` into a
+  temporary table, then an idempotent insert), so storage never slows a
+  request down.
+- The `requests` table is partitioned by month. Old partitions are dropped
+  after `usage.retention`.
+- Hourly totals are kept in a rollup table forever, so long-range reports
+  stay fast.
+- If Postgres is slow or down, records go to a spill file on disk and are
+  replayed when it returns. Replays are idempotent, so nothing is counted
+  twice.
+
+## Cost
+
+1. The provider's own figure, when it reports one (OpenRouter's
+   `usage.cost`).
+2. Otherwise tokens multiplied by the price catalogue. The catalogue is
+   synced from OpenRouter's public model list every 6 hours, together with
+   context windows. Prices you set under a provider win.
+
+Each record says which source its cost came from.
+
+## Keys and limits
+
+Virtual keys are stored as SHA-256 hashes. Config keys and database keys are
+merged into one snapshot that is swapped atomically when keys change.
+Limits use in-memory token buckets. Budgets are seeded from usage history at
+startup and reconciled every minute. With Redis, limits are counted in
+Redis with a Lua script using Redis's clock, budgets are synced through
+Redis every second, and key changes are published to all instances.
+
+## Packages
+
+| Package | |
+|---|---|
+| `cmd/roundhouse` | CLI: `serve`, `check`, `keygen`, `healthcheck`, `version` |
+| `internal/server` | Wiring, HTTP routes, health, console |
+| `internal/proxy` | The request path: operations per endpoint, failover, streaming, cache |
+| `internal/provider` | Provider adapters: `openaicompat`, `anthropic`, `bedrock` |
+| `internal/translate` | OpenAI and Anthropic format translation |
+| `internal/router` | Aliases, wildcards and strategies |
+| `internal/keys`, `internal/health` | Provider key pools and circuit breakers |
+| `internal/auth`, `internal/ratelimit`, `internal/budget` | Virtual keys, limits and budgets |
+| `internal/guardrails` | Request checks |
+| `internal/usage`, `internal/store` | Usage records and Postgres |
+| `internal/export` | ClickHouse export |
+| `internal/pricing` | Price catalogue |
+| `internal/metrics`, `internal/tracing`, `internal/alerts` | Observability |
+| `internal/shared` | Redis |
+| `web` | The console (Svelte), embedded into the binary |
+
+---
+Source: https://roundhouse.drk1rd.com/docs/benchmarks/
+
+# Benchmarks
+
+The question that matters for a gateway is how much latency it adds to each
+call. Model calls take hundreds of milliseconds to minutes, so a gateway
+should add well under a millisecond.
+
+## Method
+
+`test/bench` starts an upstream that answers instantly with a fixed
+completion, and a Roundhouse instance in the same process that routes the
+model `bench` to it. It sends the same load straight to the upstream, then
+through Roundhouse, and reports the difference.
+
+- 32 concurrent clients, keep-alive connections, 10 seconds per run after a
+  one-second warm-up
+- The full request path: key check, limits, routing, failover bookkeeping
+  and a usage record (request logging off)
+- One machine for everything, so the numbers include contention between the
+  load generator, the gateway and the upstream
+
+```bash
+go run ./test/bench -c 32 -d 10s
+go run ./test/bench -c 32 -d 10s -stream
+```
+
+## Results
+
+Apple M5 Pro (15 cores), macOS, Go 1.27.5.
+
+Non-streaming chat completions:
+
+| | Requests/s | p50 | p90 | p99 | Errors |
+|---|---:|---:|---:|---:|---:|
+| Direct to upstream | 117,407 | 241 µs | 401 µs | 893 µs | 0 |
+| Through Roundhouse | 59,765 | 498 µs | 715 µs | 1.35 ms | 0 |
+| **Added by Roundhouse** | | **256 µs** | **314 µs** | **454 µs** | |
+
+Streaming chat completions (seven SSE events per response, with usage
+collected from the stream):
+
+| | Requests/s | p50 | p90 | p99 | Errors |
+|---|---:|---:|---:|---:|---:|
+| Direct to upstream | 117,809 | 239 µs | 399 µs | 896 µs | 0 |
+| Through Roundhouse | 33,023 | 914 µs | 1.27 ms | 1.94 ms | 0 |
+| **Added by Roundhouse** | | **674 µs** | **874 µs** | **1.05 ms** | |
+
+## Reading the numbers
+
+- Roundhouse adds about a quarter of a millisecond to a normal request and
+  about two thirds of a millisecond to a stream. That holds at tens of
+  thousands of requests per second on one machine.
+- Streams cost more because each event is parsed to find usage and to apply
+  the idle timeout. Each event is also flushed to the client as it arrives.
+- The requests-per-second figures are limited by the load generator and the
+  upstream sharing the same CPUs. In production the limit is almost always
+  the providers' own rate limits.
+- With Postgres enabled, usage is written in batches off the request path,
+  so these numbers do not change.
+
+Run the benchmark on your own hardware before sizing a deployment.
+
+## Reproducing the numbers
+
+- On your machine: `go run ./test/bench -c 32 -d 10s`, with `-stream` for
+  streams, `-latency 200ms` to give the upstream a provider-like delay, and
+  `-json` for machine-readable output.
+- On a standard GitHub runner: run the **Benchmark** workflow from the
+  repository's Actions tab. It prints the same tables in the run summary,
+  so anyone can check the published figures on hardware they did not
+  choose.
+
+## Comparing gateways
+
+The same harness measures any OpenAI-compatible gateway under identical
+conditions: the same instant upstream, the same load, the same machine.
+
+```bash
+# 1. The fixed upstream, for the gateways to call
+go run ./test/bench -serve-upstream 127.0.0.1:9999
+
+# 2. Configure the gateway under test with an OpenAI-compatible provider at
+#    http://127.0.0.1:9999 (path /v1/chat/completions or /chat/completions),
+#    and a model name, say "bench", that maps to the upstream model "m".
+
+# 3. Measure it
+go run ./test/bench -upstream http://127.0.0.1:9999 \
+  -target http://127.0.0.1:4000 -key "$GATEWAY_KEY" -model bench -name "Other gateway" -c 32 -d 20s
+```
+
+Run each gateway with request logging and its database writes in their
+default production settings, and report the machine, the concurrency and
+the duration with the results. Numbers that vendors publish for their own
+gateways are measured with different harnesses and machines, so compare
+only results measured this way.
+
+---
+Source: https://roundhouse.drk1rd.com/docs/roadmap/
+
+# Roadmap
+
+Roundhouse is below 1.0. The configuration format and admin API may still
+change between minor versions; changes are listed in the
+[changelog](../CHANGELOG.md).
+
+## Planned
+
+- **MCP gateway.** One endpoint for MCP tool servers, with per-key access,
+  usage records and audit of tool calls.
+- **Semantic cache.** Answer near-identical prompts from the cache, with a
+  similarity threshold per model.
+- **Response guardrails.** Check model output as well as requests.
+- **Helm chart** and Kubernetes examples.
+- **More native providers.** Google Vertex AI and Gemini's own API, with
+  their own authentication.
+- **Single sign-on for the console** (OIDC) and admin roles.
+- **Per-key provider pinning**: limit a key to certain providers, for data
+  residency.
+
+## Not planned
+
+- Prompt management or a playground. Roundhouse sits between applications
+  and providers and keeps out of the application's own logic.
+- A hosted version. Roundhouse is meant to run in your own infrastructure.
+
+Suggestions are welcome as GitHub issues.
+
+---
+Source: https://roundhouse.drk1rd.com/guides/claude-code/
+
+# Claude Code through a gateway
+
+Claude Code talks to the Anthropic Messages API. Roundhouse serves that
+API, so Claude Code can use it with two environment variables. Each
+developer or team gets its own key, limits and budget, every session's
+cost is recorded, and when Anthropic's API is rate limited or down the
+same model is served from Amazon Bedrock, Google Vertex AI or OpenRouter.
+
+## 1. Point Claude Code at the gateway
+
+Create an application key in the console (**Access, Applications**), then:
+
+```bash
+export ANTHROPIC_BASE_URL=https://llm.example.com
+export ANTHROPIC_AUTH_TOKEN=rh-live_...
+claude
+```
+
+## 2. Make Claude's model names fail over
+
+Claude Code asks for model names such as `claude-sonnet-4-5`. Turn them
+into aliases with several targets. A wildcard keeps dated variants working:
+
+```yaml
+models:
+  "claude-sonnet-4-5*":
+    targets:
+      - { provider: anthropic, model: claude-sonnet-4-5 }
+      - { provider: bedrock-us, model: us.anthropic.claude-sonnet-4-5-20250929-v1:0 }
+      - { provider: openrouter, model: anthropic/claude-sonnet-4.5 }
+```
+
+A 429 rests that key and tries another; a provider error moves to the next
+target; a rejected key is parked and you get an alert. Streams fail over
+until the first event reaches Claude Code, so a session never sees a
+half-answer from one provider and the rest from another. The
+[failover rules](/docs/architecture/#failover) list every case.
+
+## 3. Give each developer a budget
+
+```yaml
+virtual_keys:
+  - name: alice-claude-code
+    key_sha256: "${ALICE_KEY_SHA256}"
+    models: [ "claude-*" ]
+    daily_budget_usd: 40
+    budget_mode: soft
+```
+
+With `budget_mode: soft` a developer over budget keeps working and the
+reply carries a warning header; `hard` refuses with `429
+insufficient_quota`. Group keys under a team to give the team a budget
+too; see [teams, customers and tiers](/docs/configuration/#teams-customers-and-tiers).
+
+## What you see
+
+The console's request log shows every Claude Code request with its
+attempts, tokens, cost and time to first token, and **Usage and cost**
+splits spend by application or team. The provider details are in
+[Providers: Claude Code](/docs/providers/#claude-code).
+
+---
+Source: https://roundhouse.drk1rd.com/guides/llm-failover/
+
+# LLM failover across keys, models and providers
+
+Every model provider has bad hours: rate limits, 5xx errors, slow
+streams, revoked keys. Retrying the same call in a loop makes it worse.
+Failover in Roundhouse treats each kind of failure differently, so a
+request goes to something that can answer it, and an outage does not turn
+into a retry storm.
+
+## Give a model name several targets
+
+Applications ask for a name; the gateway decides where it goes.
+
+```yaml
+models:
+  smart:
+    targets:
+      - { provider: anthropic, model: claude-sonnet-4-5 }
+      - { provider: bedrock-us, model: us.anthropic.claude-sonnet-4-5-20250929-v1:0 }
+      - { provider: openai, model: gpt-5 }
+    hedge: { after: auto }
+    fail_over_on: [ empty_reply, invalid_json ]
+```
+
+## What happens on each failure
+
+| Failure | What Roundhouse does |
+|---|---|
+| 429 rate limited | That key rests (honouring `Retry-After`), another key is tried |
+| 401, 403, 402 | The key is parked for 10 minutes, then probed; an alert is sent |
+| 5xx | One retry on another key, then the next target |
+| Timeout or connection error | The next target |
+| Prompt too long | The next target with a larger context window |
+| Empty or invalid reply | The next target, if listed in `fail_over_on` |
+| Other 4xx | Returned: the request is at fault, not the provider |
+
+## Stop calling what is down
+
+Each provider and model has a **circuit breaker**. When half of the
+recent requests fail, the target is skipped and probed every so often
+instead of being called for every request.
+
+## Cut the slow tail
+
+With `hedge`, if the first target has not answered within its usual
+latency, the next target is called too and the first good answer wins.
+This helps most when a provider is slow rather than down.
+
+## Keep outages from multiplying traffic
+
+A **retry budget** caps retries across requests to roughly the normal
+request rate, so during an outage upstream traffic stays at most about
+double instead of several times over.
+
+## Choose the order
+
+Targets can be tried in the order written, by weight, or by measured
+latency, cost, or an adaptive score that inflates latency by the recent
+error rate. See [routing strategies](/docs/architecture/#strategies).
+
+Every attempt is recorded, so the console shows exactly which keys and
+providers each request tried and why it moved on.
+
+---
+Source: https://roundhouse.drk1rd.com/guides/cost-tracking/
+
+# Cost tracking and budgets per application
+
+When every service calls the providers with the same API key, the bill
+arrives as one number. Put a gateway in front and give each application
+its own key, and every request is recorded with its tokens and cost, so
+you can see who spent what and stop a runaway loop before it costs a
+month's budget.
+
+## One key per application
+
+```yaml
+virtual_keys:
+  - name: support-bot
+    key_sha256: "${SUPPORT_BOT_KEY_SHA256}"
+    models: [ "fast", "smart" ]
+    rpm: 600
+    tpm: 2000000
+    daily_budget_usd: 50
+    monthly_budget_usd: 1000
+    budget_mode: hard
+```
+
+Or create the application in the console, which shows the key when it is made and
+can give it a private URL. Applications change only their base URL and key.
+
+## Teams and customers
+
+Group applications under teams, and teams under customers. Limits and
+budgets apply at every level, and every request carries `team` and
+`customer` tags, so **Usage and cost** reports spend for each. A **tier**
+(free, pro, enterprise) sets limits for every application on it at once.
+See [teams, customers and tiers](/docs/configuration/#teams-customers-and-tiers).
+
+## Where the cost comes from
+
+Cost is computed from a built-in price catalogue, or your own `prices`
+for negotiated rates. For OpenRouter, the cost it reports is recorded
+as is. Batch requests are charged at the batch discount.
+
+## Alerts before the bill
+
+- `spend_spike`: an application's last hour cost at least three times its
+  usual hour.
+- `budget_forecast`: an application, team or customer is on track to
+  exceed its monthly budget at the last week's pace, with the day it runs
+  out.
+
+Alerts go to Slack or any webhook; see [alerts](/docs/operations/#alerts)
+and [forecasts](/docs/operations/#forecasts).
+
+---
+Source: https://roundhouse.drk1rd.com/guides/self-hosted-models/
+
+# Ollama and vLLM behind a gateway
+
+Self-hosted models are cheap per token and keep data inside your network,
+but a single GPU box is a single point of failure. Roundhouse puts Ollama,
+vLLM or LM Studio behind the same OpenAI-compatible endpoint as the cloud
+providers, so applications use one URL and one key, and a request falls
+back to a hosted model when your own server is busy or down.
+
+## Add the servers as providers
+
+```yaml
+providers:
+  ollama:
+    type: openai_compat
+    base_url: http://ollama:11434/v1
+    keys: [ "ollama" ]    # ignored by Ollama, but a key is required
+  vllm:
+    type: openai_compat
+    base_url: http://vllm:8000/v1
+    keys: [ "${VLLM_API_KEY}" ]
+  openrouter:
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    keys: [ "${OPENROUTER_API_KEY}" ]
+```
+
+## Prefer your own model, fall back to the cloud
+
+```yaml
+models:
+  local:
+    targets:
+      - { provider: vllm, model: meta-llama/Llama-3.3-70B-Instruct, context_window: 32768 }
+      - { provider: ollama, model: llama3.3 }
+      - { provider: openrouter, model: meta-llama/llama-3.3-70b-instruct }
+```
+
+Targets are tried in order. When the GPU server times out or errors, its
+circuit breaker opens and requests go straight to the next target until a
+probe succeeds. A prompt longer than `context_window` skips to a target
+that can hold it.
+
+## Or send a share of traffic
+
+Use `strategy: weighted` to send most requests to your own servers and a
+share to a hosted model, or `lowest_cost` to pick the cheapest target
+that works. See [routing strategies](/docs/architecture/#strategies).
+
+Usage for self-hosted models is recorded like any other, with tokens per
+application; set `prices` if you want an internal cost per token. The
+full provider list is in [Providers](/docs/providers/).
+
+---
+Source: https://roundhouse.drk1rd.com/compare/litellm/
+
+# Roundhouse vs LiteLLM
+
+LiteLLM is the best-known open-source LLM proxy: a Python library and
+proxy server with the widest list of providers and a large community.
+Roundhouse does the same job, one endpoint in front of every provider,
+as a single Go binary on Postgres, and keeps nothing for a paid tier.
+
+(Comparison table: see https://roundhouse.drk1rd.com/compare/litellm/)
+
+## Where they differ
+
+- **Built as one binary.** Roundhouse is one signed Go binary or container
+  image, with Postgres for history. There is no Python runtime to manage.
+- **Failover that reads the error.** A rate-limited key rests, a rejected
+  key is parked and probed, a prompt too long for a model goes to a model
+  with a larger context window, and a request's fault is returned rather
+  than retried. See the [failover rules](/docs/architecture/#failover).
+- **Tail latency.** Roundhouse can [hedge](/docs/architecture/#hedged-requests)
+  a slow request by calling the next provider too, and caps retries across
+  requests with a retry budget so an outage does not multiply traffic.
+- **Free team features.** Single sign-on, roles and the audit log are in
+  the open-source release, as are spend forecasts and alerts.
+
+## When LiteLLM may suit you better
+
+If you want an SDK inside a Python application rather than a separate
+service, or you need a provider that only LiteLLM supports, LiteLLM is a
+good choice. Roundhouse speaks the OpenAI and Anthropic formats, so most
+providers with an OpenAI-compatible API work with it as they are.
+
+## Moving from the LiteLLM proxy
+
+`model_list` entries become `models` aliases with targets, router
+fallbacks become extra targets on the same alias, and virtual keys become
+Roundhouse application keys. Applications keep their OpenAI-compatible
+calls and change only the base URL. The [migration guide](/docs/migrating/)
+covers it step by step.
+
+---
+Source: https://roundhouse.drk1rd.com/compare/portkey/
+
+# Roundhouse vs Portkey
+
+Portkey offers an open-source AI gateway written in TypeScript and a
+hosted platform with observability, prompt management and governance on
+top. Roundhouse is fully self-hosted: the gateway, the console, usage and
+cost history, and the team features run in your own infrastructure, from
+one Go binary.
+
+(Comparison table: see https://roundhouse.drk1rd.com/compare/portkey/)
+
+## Where they differ
+
+- **Everything runs on your side.** Requests, prompts and usage records
+  stay in your Postgres. No hosted control plane is involved.
+- **Routing.** Beyond ordered fallbacks and weights, Roundhouse can route
+  by [measured latency, cost or error rate](/docs/architecture/#strategies),
+  and hedge slow requests.
+- **Teams and customers.** Applications group under teams and customers,
+  with limits and budgets at every level and spend reported per group.
+- **Prompts.** Prompt templates with canary releases, shadow traffic and
+  outcome feedback are part of the open-source release; see
+  [prompts](/docs/prompts/).
+
+## When Portkey may suit you better
+
+If you would rather not run a gateway yourself and want a hosted service
+with dashboards from day one, Portkey's hosted platform is built for that.
+
+---
+Source: https://roundhouse.drk1rd.com/compare/bifrost/
+
+# Roundhouse vs Bifrost
+
+Bifrost is an open-source LLM gateway written in Go with a focus on low
+overhead. Roundhouse is also written in Go and adds very little latency
+(about 0.26 ms at the median in its [benchmark](/docs/benchmarks/)); where
+the two differ most is in how failures are handled and what is free.
+
+(Comparison table: see https://roundhouse.drk1rd.com/compare/bifrost/)
+
+## Where they differ
+
+- **Error-by-error failover.** Rested and parked keys, larger-context
+  fallback, and a bad-reply check that fails over on empty or malformed
+  answers. See the [failover rules](/docs/architecture/#failover).
+- **Hedged requests and retry budgets**, for a shorter tail and bounded
+  traffic during an outage.
+- **Adaptive routing** by latency, cost or recent error rate is in the
+  open-source release.
+- **Governance.** Single sign-on, roles and the audit log are free.
+
+## Measure both
+
+Overhead numbers measured by different people on different machines do
+not compare well. Run the [benchmark harness](/docs/benchmarks/) against
+both gateways on the same hardware.
+
+---
+Source: https://roundhouse.drk1rd.com/compare/kong/
+
+# Roundhouse vs Kong AI Gateway
+
+Kong AI Gateway is a set of AI plugins for Kong, the API gateway built on
+OpenResty. It suits teams that already run Kong for their APIs. Roundhouse
+is a dedicated LLM gateway: model routing, failover, per-application
+budgets and cost history are what it is built around.
+
+(Comparison table: see https://roundhouse.drk1rd.com/compare/kong/)
+
+## Where they differ
+
+- **Failover without an enterprise plan.** Failover across keys, models
+  and providers, with rules for each kind of provider error.
+- **An MCP gateway**, putting MCP servers behind one endpoint with
+  per-application tool access. See the [MCP gateway docs](/docs/mcp/).
+- **Usage and cost per application, team and customer**, with budgets
+  and spend forecasts, in the built-in console.
+
+## When Kong may suit you better
+
+If every service already goes through Kong and you want AI traffic under
+the same plugins and policies, adding Kong's AI plugins keeps one gateway.
+Roundhouse can also sit behind Kong: Kong handles the edge, Roundhouse the
+models.

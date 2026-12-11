@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP gateway: one endpoint for every MCP server</title>
+<meta name="description" content="Put MCP servers behind Roundhouse: one Streamable HTTP endpoint, tools named server__tool, per-application tool access, and every call recorded.">
+<link rel="canonical" href="https://roundhouse.drk1rd.com/docs/mcp/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Roundhouse">
+<meta property="og:title" content="MCP gateway: one endpoint for every MCP server">
+<meta property="og:description" content="Put MCP servers behind Roundhouse: one Streamable HTTP endpoint, tools named server__tool, per-application tool access, and every call recorded.">
+<meta property="og:url" content="https://roundhouse.drk1rd.com/docs/mcp/">
+<meta property="og:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="MCP gateway: one endpoint for every MCP server">
+<meta name="twitter:description" content="Put MCP servers behind Roundhouse: one Streamable HTTP endpoint, tools named server__tool, per-application tool access, and every call recorded.">
+<meta name="twitter:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta name="theme-color" content="#0b0d0f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/page.css">
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"TechArticle","about":{"@type":"SoftwareApplication","applicationCategory":"DeveloperApplication","name":"Roundhouse","operatingSystem":"Linux, macOS, Windows","url":"https://roundhouse.drk1rd.com/"},"author":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"dateModified":"2026-12-11","description":"Put MCP servers behind Roundhouse: one Streamable HTTP endpoint, tools named server__tool, per-application tool access, and every call recorded.","headline":"MCP gateway","image":"https://roundhouse.drk1rd.com/assets/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"name":"MCP gateway: one endpoint for every MCP server","publisher":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"url":"https://roundhouse.drk1rd.com/docs/mcp/"},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/","name":"Roundhouse","position":1},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/","name":"Docs","position":2},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/mcp/","name":"MCP gateway","position":3}]}]</script>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hd" id="hd"><header>
+  <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg><span class="wm">Roundhouse</span></a>
+  <nav aria-label="Site"><a href="/docs/" aria-current="true">Docs</a><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <span class="spacer"></span>
+  <a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</header></div>
+<div class="wrap withside withtoc">
+<aside class="side"><nav aria-label="Documentation"><b>Get started</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/migrating/">Moving services onto Roundhouse</a><b>Use it</b><a href="/docs/api/">API</a><a href="/docs/mcp/" aria-current="page">MCP gateway</a><a href="/docs/prompts/">Prompts, shadow traffic and feedback</a><a href="/docs/operations/">Operations</a><b>How it works</b><a href="/docs/architecture/">Architecture</a><a href="/docs/benchmarks/">Benchmarks</a><a href="/docs/roadmap/">Roadmap</a></nav></aside>
+<main id="main">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Roundhouse</a><span aria-hidden="true">/</span><a href="/docs/">Docs</a><span aria-hidden="true">/</span><a href="/docs/mcp/">MCP gateway</a></nav>
+<article class="prose">
+<h1 id="mcp-gateway">MCP gateway</h1>
+<p>Roundhouse can sit in front of your MCP (Model Context Protocol) servers the
+same way it sits in front of model providers. Applications connect to one
+MCP endpoint with their own API key. Roundhouse:</p>
+<ul>
+<li>lists the tools of every MCP server behind it together, named
+<code>server__tool</code> (for example <code>github__create_issue</code>);</li>
+<li>shows each application only the tools it is allowed to use, and refuses
+calls to any other;</li>
+<li>adds each server's credentials, so applications never hold them;</li>
+<li>records every tool call in the request log and usage reports, like a
+model request: application, tags, tool, server, status and duration, and
+the arguments and result if <a href="/docs/configuration/#payloads">payload logging</a>
+is on for that application.</li>
+</ul>
+<h2 id="connecting-an-application">Connecting an application<a class="anchor" href="#connecting-an-application" aria-label="Link to this section">#</a></h2>
+<p>The endpoint is <code>https://llm.example.com/mcp</code>, speaking the Streamable HTTP
+transport (JSON-RPC over POST). Authenticate with the application's key:</p>
+<pre><code class="language-json">{
+  &quot;mcpServers&quot;: {
+    &quot;roundhouse&quot;: {
+      &quot;url&quot;: &quot;https://llm.example.com/mcp&quot;,
+      &quot;headers&quot;: { &quot;Authorization&quot;: &quot;Bearer rh-live_...&quot; }
+    }
+  }
+}
+</code></pre>
+<p>An application with a private URL uses <code>&lt;private URL&gt;/mcp</code> instead, with or
+without its key depending on its <a href="/docs/api/#connecting-applications">connection mode</a>.</p>
+<p>The gateway is stateless: it does not issue session ids and does not offer
+a server-to-client stream, so <code>GET /mcp</code> answers 405, as the transport
+allows. It supports <code>initialize</code>, <code>ping</code>, <code>tools/list</code> and <code>tools/call</code>;
+<code>resources/list</code> and <code>prompts/list</code> answer with empty lists.</p>
+<h2 id="adding-mcp-servers">Adding MCP servers<a class="anchor" href="#adding-mcp-servers" aria-label="Link to this section">#</a></h2>
+<p>From the console: <strong>Configuration, MCP servers, Add MCP server</strong>. Give it a
+name (the tool prefix), its Streamable HTTP URL and any headers it needs,
+such as <code>Authorization</code>. <strong>Test connection</strong> lists its tools before you save.
+Headers are stored encrypted under <code>server.secret_key</code> and are never shown
+again. Changes apply at once on every instance.</p>
+<p>Or in the config file:</p>
+<pre><code class="language-yaml">mcp_servers:
+  github:
+    url: https://api.githubcopilot.com/mcp/
+    headers: { Authorization: &quot;Bearer ${GITHUB_MCP_TOKEN}&quot; }
+    tools: [ &quot;get_*&quot;, &quot;search_*&quot;, &quot;list_*&quot; ]   # offer only these; empty = all
+  docs:
+    url: http://docs-mcp:8000/mcp
+</code></pre>
+<p><code>tools</code> limits what a server offers to anyone. Servers that only run over
+stdio can be put behind an HTTP bridge such as <code>supergateway</code> or
+<code>mcp-proxy</code>.</p>
+<h2 id="limiting-tools-per-application">Limiting tools per application<a class="anchor" href="#limiting-tools-per-application" aria-label="Link to this section">#</a></h2>
+<p>Each application has <strong>Allowed MCP tools</strong>: globs on <code>server__tool</code>. Empty
+allows every tool the servers offer.</p>
+<pre><code class="language-yaml">virtual_keys:
+  - name: support-bot
+    key_sha256: ...
+    mcp_tools: [ &quot;docs__*&quot;, &quot;github__get_issue&quot; ]
+</code></pre>
+<p>From the admin API, set <code>mcp_tools</code> on <code>POST /admin/api/keys</code> or
+<code>PATCH /admin/api/keys/{name}</code>.</p>
+<h2 id="what-is-recorded">What is recorded<a class="anchor" href="#what-is-recorded" aria-label="Link to this section">#</a></h2>
+<p>Each <code>tools/call</code> becomes a request record with endpoint <code>mcp</code>, model
+<code>server__tool</code>, provider <code>server</code>, and status:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ok</code></td>
+<td>The server ran the tool. If the tool itself reported a failure (<code>isError</code>), the error class is <code>tool_error</code>.</td>
+</tr>
+<tr>
+<td><code>error</code>, <code>tool_not_allowed</code></td>
+<td>The application may not use that tool. The server was not called.</td>
+</tr>
+<tr>
+<td><code>error</code>, <code>unknown_tool</code></td>
+<td>No such server or tool.</td>
+</tr>
+<tr>
+<td><code>error</code>, <code>tool_rpc_error</code></td>
+<td>The server answered with a JSON-RPC error.</td>
+</tr>
+<tr>
+<td><code>error</code>, <code>upstream_error</code></td>
+<td>The server could not be reached or failed.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Filter the request log by endpoint, or group usage by application and model
+to see which tools each application calls.</p>
+<h2 id="admin-api">Admin API<a class="anchor" href="#admin-api" aria-label="Link to this section">#</a></h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Method and path</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /admin/api/settings/mcp</code></td>
+<td>Servers, their tools, connection state and header hints. <code>?refresh=1</code> asks every server again.</td>
+</tr>
+<tr>
+<td><code>POST /admin/api/settings/mcp</code></td>
+<td>Add: <code>{&quot;name&quot;, &quot;url&quot;, &quot;headers&quot;: {...}, &quot;tools&quot;: [...]}</code>.</td>
+</tr>
+<tr>
+<td><code>PUT /admin/api/settings/mcp/{name}</code></td>
+<td>Change. Omit <code>headers</code> to keep the stored ones.</td>
+</tr>
+<tr>
+<td><code>DELETE /admin/api/settings/mcp/{name}</code></td>
+<td>Remove.</td>
+</tr>
+<tr>
+<td><code>POST /admin/api/settings/mcp/{name}/refresh</code></td>
+<td>List the server's tools again.</td>
+</tr>
+<tr>
+<td><code>POST /admin/api/settings/test-mcp</code></td>
+<td>Connect to an unsaved server and list its tools.</td>
+</tr>
+</tbody>
+</table></div>
+
+</article>
+<nav class="pn" aria-label="Previous and next"><a class="prev" href="/docs/api/"><span>Previous</span>API</a><a class="next" href="/docs/prompts/"><span>Next</span>Prompts, shadow traffic and feedback</a></nav>
+<p class="meta">Updated 2026-12-11 · <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/mcp.md">Edit this page on GitHub</a></p>
+</main>
+<aside class="toc"><b>On this page</b><nav aria-label="On this page"><a href="#connecting-an-application">Connecting an application</a><a href="#adding-mcp-servers">Adding MCP servers</a><a href="#limiting-tools-per-application">Limiting tools per application</a><a href="#what-is-recorded">What is recorded</a><a href="#admin-api">Admin API</a></nav></aside>
+</div>
+<footer class="ft"><div class="in">
+  <div><a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a><p>The open-source LLM gateway, written in Go. Apache-2.0, with nothing held back for a paid tier.</p></div>
+  <div><b>Docs</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a></div>
+  <div><b>Guides</b><a href="/guides/claude-code/">Claude Code through a gateway</a><a href="/guides/llm-failover/">LLM failover</a><a href="/guides/cost-tracking/">Cost tracking and budgets</a><a href="/guides/self-hosted-models/">Ollama and vLLM</a></div>
+  <div><b>Compare</b><a href="/compare/litellm/">LiteLLM alternative</a><a href="/compare/portkey/">Portkey alternative</a><a href="/compare/bifrost/">Bifrost alternative</a><a href="/compare/kong/">Kong AI Gateway alternative</a></div>
+  <div><b>Project</b><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
+</div></footer>
+<script>
+{const hd=document.getElementById('hd'),root=document.documentElement
+const s=()=>hd.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',s,{passive:true});s()
+document.getElementById('theme').addEventListener('click',()=>{const d=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=d?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch(e){}})
+document.querySelectorAll('.prose pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.onclick=()=>navigator.clipboard.writeText(p.innerText).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});p.append(b)})}
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+{
+  "/": [
+    "84c189fe7b22b14f",
+    "2026-12-11"
+  ],
+  "/compare/": [
+    "ff537c29692604b4",
+    "2026-12-11"
+  ],
+  "/compare/bifrost/": [
+    "dffccca3d4648ce0",
+    "2026-12-11"
+  ],
+  "/compare/kong/": [
+    "4e2f415e385b2890",
+    "2026-12-11"
+  ],
+  "/compare/litellm/": [
+    "7872601a30dcf719",
+    "2026-12-11"
+  ],
+  "/compare/portkey/": [
+    "e0130874dea1404f",
+    "2026-12-11"
+  ],
+  "/docs/": [
+    "bd9c6ca7c2be5090",
+    "2026-12-11"
+  ],
+  "/docs/api/": [
+    "e8c9f4bd7043e666",
+    "2026-12-11"
+  ],
+  "/docs/architecture/": [
+    "1eed8a1a4558470d",
+    "2026-12-11"
+  ],
+  "/docs/benchmarks/": [
+    "0539950713eeb19e",
+    "2026-12-11"
+  ],
+  "/docs/configuration/": [
+    "750dd71371679820",
+    "2026-12-11"
+  ],
+  "/docs/deployment/": [
+    "34ca3b07fcb78a69",
+    "2026-12-11"
+  ],
+  "/docs/mcp/": [
+    "ca2554aa4544a7f3",
+    "2026-12-11"
+  ],
+  "/docs/migrating/": [
+    "8efef58693286637",
+    "2026-12-11"
+  ],
+  "/docs/operations/": [
+    "1eb0a30e55f49c11",
+    "2026-12-11"
+  ],
+  "/docs/prompts/": [
+    "a8583c11e35043af",
+    "2026-12-11"
+  ],
+  "/docs/providers/": [
+    "35e29da0255b5b0a",
+    "2026-12-11"
+  ],
+  "/docs/roadmap/": [
+    "b9c80133feb5e8e9",
+    "2026-12-11"
+  ],
+  "/guides/": [
+    "f6ae53e7a9af4f8c",
+    "2026-12-11"
+  ],
+  "/guides/claude-code/": [
+    "6f4badd0056fe918",
+    "2026-12-11"
+  ],
+  "/guides/cost-tracking/": [
+    "b712350f5cd99cf5",
+    "2026-12-11"
+  ],
+  "/guides/llm-failover/": [
+    "d557f99f97f91200",
+    "2026-12-11"
+  ],
+  "/guides/self-hosted-models/": [
+    "303c0d469741b7b6",
+    "2026-12-11"
+  ]
+}

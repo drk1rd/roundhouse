@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM failover: keep requests working when OpenAI or Anthropic fails</title>
+<meta name="description" content="How to fail over LLM requests across API keys, models and providers: rate limits, outages, bad keys, long prompts, circuit breakers, hedged requests and retry budgets.">
+<link rel="canonical" href="https://roundhouse.drk1rd.com/guides/llm-failover/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Roundhouse">
+<meta property="og:title" content="LLM failover: keep requests working when OpenAI or Anthropic fails">
+<meta property="og:description" content="How to fail over LLM requests across API keys, models and providers: rate limits, outages, bad keys, long prompts, circuit breakers, hedged requests and retry budgets.">
+<meta property="og:url" content="https://roundhouse.drk1rd.com/guides/llm-failover/">
+<meta property="og:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="LLM failover: keep requests working when OpenAI or Anthropic fails">
+<meta name="twitter:description" content="How to fail over LLM requests across API keys, models and providers: rate limits, outages, bad keys, long prompts, circuit breakers, hedged requests and retry budgets.">
+<meta name="twitter:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta name="theme-color" content="#0b0d0f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/page.css">
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"Article","about":{"@type":"SoftwareApplication","applicationCategory":"DeveloperApplication","name":"Roundhouse","operatingSystem":"Linux, macOS, Windows","url":"https://roundhouse.drk1rd.com/"},"author":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"dateModified":"2026-12-11","description":"How to fail over LLM requests across API keys, models and providers: rate limits, outages, bad keys, long prompts, circuit breakers, hedged requests and retry budgets.","headline":"LLM failover across keys, models and providers","image":"https://roundhouse.drk1rd.com/assets/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"name":"LLM failover: keep requests working when OpenAI or Anthropic fails","publisher":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"url":"https://roundhouse.drk1rd.com/guides/llm-failover/"},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/","name":"Roundhouse","position":1},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/guides/","name":"Guides","position":2},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/guides/llm-failover/","name":"LLM failover across keys, models and providers","position":3}]}]</script>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hd" id="hd"><header>
+  <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg><span class="wm">Roundhouse</span></a>
+  <nav aria-label="Site"><a href="/docs/">Docs</a><a href="/guides/" aria-current="true">Guides</a><a href="/compare/">Compare</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <span class="spacer"></span>
+  <a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</header></div>
+<div class="wrap withtoc">
+
+<main id="main">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Roundhouse</a><span aria-hidden="true">/</span><a href="/guides/">Guides</a><span aria-hidden="true">/</span><a href="/guides/llm-failover/">LLM failover across keys, models and providers</a></nav>
+<article class="prose">
+<h1 id="llm-failover-across-keys-models-and-providers">LLM failover across keys, models and providers</h1>
+<p>Every model provider has bad hours: rate limits, 5xx errors, slow
+streams, revoked keys. Retrying the same call in a loop makes it worse.
+Failover in Roundhouse treats each kind of failure differently, so a
+request goes to something that can answer it, and an outage does not turn
+into a retry storm.</p>
+<h2 id="give-a-model-name-several-targets">Give a model name several targets<a class="anchor" href="#give-a-model-name-several-targets" aria-label="Link to this section">#</a></h2>
+<p>Applications ask for a name; the gateway decides where it goes.</p>
+<pre><code class="language-yaml">models:
+  smart:
+    targets:
+      - { provider: anthropic, model: claude-sonnet-4-5 }
+      - { provider: bedrock-us, model: us.anthropic.claude-sonnet-4-5-20250929-v1:0 }
+      - { provider: openai, model: gpt-5 }
+    hedge: { after: auto }
+    fail_over_on: [ empty_reply, invalid_json ]
+</code></pre>
+<h2 id="what-happens-on-each-failure">What happens on each failure<a class="anchor" href="#what-happens-on-each-failure" aria-label="Link to this section">#</a></h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Failure</th>
+<th>What Roundhouse does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>429 rate limited</td>
+<td>That key rests (honouring <code>Retry-After</code>), another key is tried</td>
+</tr>
+<tr>
+<td>401, 403, 402</td>
+<td>The key is parked for 10 minutes, then probed; an alert is sent</td>
+</tr>
+<tr>
+<td>5xx</td>
+<td>One retry on another key, then the next target</td>
+</tr>
+<tr>
+<td>Timeout or connection error</td>
+<td>The next target</td>
+</tr>
+<tr>
+<td>Prompt too long</td>
+<td>The next target with a larger context window</td>
+</tr>
+<tr>
+<td>Empty or invalid reply</td>
+<td>The next target, if listed in <code>fail_over_on</code></td>
+</tr>
+<tr>
+<td>Other 4xx</td>
+<td>Returned: the request is at fault, not the provider</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="stop-calling-what-is-down">Stop calling what is down<a class="anchor" href="#stop-calling-what-is-down" aria-label="Link to this section">#</a></h2>
+<p>Each provider and model has a <strong>circuit breaker</strong>. When half of the
+recent requests fail, the target is skipped and probed every so often
+instead of being called for every request.</p>
+<h2 id="cut-the-slow-tail">Cut the slow tail<a class="anchor" href="#cut-the-slow-tail" aria-label="Link to this section">#</a></h2>
+<p>With <code>hedge</code>, if the first target has not answered within its usual
+latency, the next target is called too and the first good answer wins.
+This helps most when a provider is slow rather than down.</p>
+<h2 id="keep-outages-from-multiplying-traffic">Keep outages from multiplying traffic<a class="anchor" href="#keep-outages-from-multiplying-traffic" aria-label="Link to this section">#</a></h2>
+<p>A <strong>retry budget</strong> caps retries across requests to roughly the normal
+request rate, so during an outage upstream traffic stays at most about
+double instead of several times over.</p>
+<h2 id="choose-the-order">Choose the order<a class="anchor" href="#choose-the-order" aria-label="Link to this section">#</a></h2>
+<p>Targets can be tried in the order written, by weight, or by measured
+latency, cost, or an adaptive score that inflates latency by the recent
+error rate. See <a href="/docs/architecture/#strategies">routing strategies</a>.</p>
+<p>Every attempt is recorded, so the console shows exactly which keys and
+providers each request tried and why it moved on.</p>
+
+</article>
+
+<p class="meta">Updated 2026-12-11 · <a href="https://github.com/drk1rd/roundhouse/blob/main/tools/sitegen/pages/guides-llm-failover.md">Edit this page on GitHub</a></p>
+</main>
+<aside class="toc"><b>On this page</b><nav aria-label="On this page"><a href="#give-a-model-name-several-targets">Give a model name several targets</a><a href="#what-happens-on-each-failure">What happens on each failure</a><a href="#stop-calling-what-is-down">Stop calling what is down</a><a href="#cut-the-slow-tail">Cut the slow tail</a><a href="#keep-outages-from-multiplying-traffic">Keep outages from multiplying traffic</a><a href="#choose-the-order">Choose the order</a></nav></aside>
+</div>
+<footer class="ft"><div class="in">
+  <div><a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a><p>The open-source LLM gateway, written in Go. Apache-2.0, with nothing held back for a paid tier.</p></div>
+  <div><b>Docs</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a></div>
+  <div><b>Guides</b><a href="/guides/claude-code/">Claude Code through a gateway</a><a href="/guides/llm-failover/">LLM failover</a><a href="/guides/cost-tracking/">Cost tracking and budgets</a><a href="/guides/self-hosted-models/">Ollama and vLLM</a></div>
+  <div><b>Compare</b><a href="/compare/litellm/">LiteLLM alternative</a><a href="/compare/portkey/">Portkey alternative</a><a href="/compare/bifrost/">Bifrost alternative</a><a href="/compare/kong/">Kong AI Gateway alternative</a></div>
+  <div><b>Project</b><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
+</div></footer>
+<script>
+{const hd=document.getElementById('hd'),root=document.documentElement
+const s=()=>hd.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',s,{passive:true});s()
+document.getElementById('theme').addEventListener('click',()=>{const d=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=d?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch(e){}})
+document.querySelectorAll('.prose pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.onclick=()=>navigator.clipboard.writeText(p.innerText).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});p.append(b)})}
+</script>
+</body>
+</html>

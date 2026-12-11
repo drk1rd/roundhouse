@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Kong AI Gateway alternative: Roundhouse vs Kong AI</title>
+<meta name="description" content="Roundhouse is an open-source alternative to Kong AI Gateway: a dedicated LLM gateway with failover, an MCP gateway, budgets and an audit log, no enterprise plan.">
+<link rel="canonical" href="https://roundhouse.drk1rd.com/compare/kong/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Roundhouse">
+<meta property="og:title" content="A Kong AI Gateway alternative: Roundhouse vs Kong AI">
+<meta property="og:description" content="Roundhouse is an open-source alternative to Kong AI Gateway: a dedicated LLM gateway with failover, an MCP gateway, budgets and an audit log, no enterprise plan.">
+<meta property="og:url" content="https://roundhouse.drk1rd.com/compare/kong/">
+<meta property="og:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="A Kong AI Gateway alternative: Roundhouse vs Kong AI">
+<meta name="twitter:description" content="Roundhouse is an open-source alternative to Kong AI Gateway: a dedicated LLM gateway with failover, an MCP gateway, budgets and an audit log, no enterprise plan.">
+<meta name="twitter:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta name="theme-color" content="#0b0d0f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/page.css">
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"Article","about":{"@type":"SoftwareApplication","applicationCategory":"DeveloperApplication","name":"Roundhouse","operatingSystem":"Linux, macOS, Windows","url":"https://roundhouse.drk1rd.com/"},"author":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"dateModified":"2026-12-11","description":"Roundhouse is an open-source alternative to Kong AI Gateway: a dedicated LLM gateway with failover, an MCP gateway, budgets and an audit log, no enterprise plan.","headline":"Roundhouse vs Kong AI Gateway","image":"https://roundhouse.drk1rd.com/assets/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"name":"A Kong AI Gateway alternative: Roundhouse vs Kong AI","publisher":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"url":"https://roundhouse.drk1rd.com/compare/kong/"},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/","name":"Roundhouse","position":1},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/compare/","name":"Compare","position":2},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/compare/kong/","name":"Roundhouse vs Kong AI Gateway","position":3}]}]</script>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hd" id="hd"><header>
+  <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg><span class="wm">Roundhouse</span></a>
+  <nav aria-label="Site"><a href="/docs/">Docs</a><a href="/guides/">Guides</a><a href="/compare/" aria-current="true">Compare</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <span class="spacer"></span>
+  <a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</header></div>
+<div class="wrap withtoc">
+
+<main id="main">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Roundhouse</a><span aria-hidden="true">/</span><a href="/compare/">Compare</a><span aria-hidden="true">/</span><a href="/compare/kong/">Roundhouse vs Kong AI Gateway</a></nav>
+<article class="prose">
+<h1 id="roundhouse-vs-kong-ai-gateway">Roundhouse vs Kong AI Gateway</h1>
+<p>Kong AI Gateway is a set of AI plugins for Kong, the API gateway built on
+OpenResty. It suits teams that already run Kong for their APIs. Roundhouse
+is a dedicated LLM gateway: model routing, failover, per-application
+budgets and cost history are what it is built around.</p>
+<div class="cmpwrap" tabindex="0" role="region" aria-label="Comparison table"><table class="cmp"><thead><tr><th scope="col"><span class="vh">Feature</span></th><th scope="col" class="us">Roundhouse</th><th scope="col">Kong AI</th></tr></thead><tbody><tr><th scope="row">Written in</th><td class="c t">Go, one binary</td><td class="c t">Lua on OpenResty</td></tr><tr><th scope="row">Failover across keys, models and providers</th><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td></tr><tr><th scope="row">Error-by-error handling: rested and parked keys, larger-context fallback</th><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td></tr><tr><th scope="row">Hedged requests and retry budgets</th><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td></tr><tr><th scope="row">Routing by latency, cost or error rate</th><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td></tr><tr><th scope="row">MCP gateway</th><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td></tr><tr><th scope="row">Guardrails</th><td class="c f"><i></i>Free</td><td class="c h"><i></i>Partly free</td></tr><tr><th scope="row">Semantic cache</th><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td></tr><tr><th scope="row">Single sign-on and roles for the console</th><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td></tr><tr><th scope="row">Audit log</th><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td></tr><tr><th scope="row">Teams and customers with nested budgets</th><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td></tr><tr><th scope="row">Spend forecasts and spike alerts</th><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td></tr><tr><th scope="row">Prompt templates with canary releases</th><td class="c f"><i></i>Free</td><td class="c h"><i></i>Partly free</td></tr><tr><th scope="row">Shadow traffic and outcome feedback</th><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td></tr><tr><th scope="row">Published overhead, from its own test</th><td class="c t">0.26 ms p50</td><td class="c t">not published</td></tr></tbody></table></div><p class="note"><span class="c f"><i></i>Free</span> in the open-source version. <span class="c p"><i></i>Paid tier</span>: an enterprise or hosted plan. <span class="c h"><i></i>Partly free</span>: some of it is paid. <span class="c n"><i></i>Not found</span> in the public documentation, which does not mean it cannot be done. Compiled from each project's documentation and pricing pages in December 2026. Something out of date? <a href="https://github.com/drk1rd/roundhouse/issues/new?title=Comparison%20correction">Tell us</a>.</p>
+<h2 id="where-they-differ">Where they differ<a class="anchor" href="#where-they-differ" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>Failover without an enterprise plan.</strong> Failover across keys, models
+and providers, with rules for each kind of provider error.</li>
+<li><strong>An MCP gateway</strong>, putting MCP servers behind one endpoint with
+per-application tool access. See the <a href="/docs/mcp/">MCP gateway docs</a>.</li>
+<li><strong>Usage and cost per application, team and customer</strong>, with budgets
+and spend forecasts, in the built-in console.</li>
+</ul>
+<h2 id="when-kong-may-suit-you-better">When Kong may suit you better<a class="anchor" href="#when-kong-may-suit-you-better" aria-label="Link to this section">#</a></h2>
+<p>If every service already goes through Kong and you want AI traffic under
+the same plugins and policies, adding Kong's AI plugins keeps one gateway.
+Roundhouse can also sit behind Kong: Kong handles the edge, Roundhouse the
+models.</p>
+
+</article>
+
+<p class="meta">Updated 2026-12-11 · <a href="https://github.com/drk1rd/roundhouse/blob/main/tools/sitegen/pages/compare-kong.md">Edit this page on GitHub</a></p>
+</main>
+<aside class="toc"><b>On this page</b><nav aria-label="On this page"><a href="#where-they-differ">Where they differ</a><a href="#when-kong-may-suit-you-better">When Kong may suit you better</a></nav></aside>
+</div>
+<footer class="ft"><div class="in">
+  <div><a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a><p>The open-source LLM gateway, written in Go. Apache-2.0, with nothing held back for a paid tier.</p></div>
+  <div><b>Docs</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a></div>
+  <div><b>Guides</b><a href="/guides/claude-code/">Claude Code through a gateway</a><a href="/guides/llm-failover/">LLM failover</a><a href="/guides/cost-tracking/">Cost tracking and budgets</a><a href="/guides/self-hosted-models/">Ollama and vLLM</a></div>
+  <div><b>Compare</b><a href="/compare/litellm/">LiteLLM alternative</a><a href="/compare/portkey/">Portkey alternative</a><a href="/compare/bifrost/">Bifrost alternative</a><a href="/compare/kong/">Kong AI Gateway alternative</a></div>
+  <div><b>Project</b><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
+</div></footer>
+<script>
+{const hd=document.getElementById('hd'),root=document.documentElement
+const s=()=>hd.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',s,{passive:true});s()
+document.getElementById('theme').addEventListener('click',()=>{const d=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=d?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch(e){}})
+document.querySelectorAll('.prose pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.onclick=()=>navigator.clipboard.writeText(p.innerText).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});p.append(b)})}
+</script>
+</body>
+</html>

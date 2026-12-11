@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API reference: OpenAI- and Anthropic-compatible endpoints</title>
+<meta name="description" content="The Roundhouse API: chat completions, messages, responses, embeddings, images, audio, files and batches, gateway headers, errors, and the admin API.">
+<link rel="canonical" href="https://roundhouse.drk1rd.com/docs/api/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Roundhouse">
+<meta property="og:title" content="API reference: OpenAI- and Anthropic-compatible endpoints">
+<meta property="og:description" content="The Roundhouse API: chat completions, messages, responses, embeddings, images, audio, files and batches, gateway headers, errors, and the admin API.">
+<meta property="og:url" content="https://roundhouse.drk1rd.com/docs/api/">
+<meta property="og:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="API reference: OpenAI- and Anthropic-compatible endpoints">
+<meta name="twitter:description" content="The Roundhouse API: chat completions, messages, responses, embeddings, images, audio, files and batches, gateway headers, errors, and the admin API.">
+<meta name="twitter:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta name="theme-color" content="#0b0d0f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/page.css">
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"TechArticle","about":{"@type":"SoftwareApplication","applicationCategory":"DeveloperApplication","name":"Roundhouse","operatingSystem":"Linux, macOS, Windows","url":"https://roundhouse.drk1rd.com/"},"author":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"dateModified":"2026-12-11","description":"The Roundhouse API: chat completions, messages, responses, embeddings, images, audio, files and batches, gateway headers, errors, and the admin API.","headline":"API","image":"https://roundhouse.drk1rd.com/assets/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"name":"API reference: OpenAI- and Anthropic-compatible endpoints","publisher":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"url":"https://roundhouse.drk1rd.com/docs/api/"},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/","name":"Roundhouse","position":1},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/","name":"Docs","position":2},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/api/","name":"API","position":3}]}]</script>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hd" id="hd"><header>
+  <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg><span class="wm">Roundhouse</span></a>
+  <nav aria-label="Site"><a href="/docs/" aria-current="true">Docs</a><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <span class="spacer"></span>
+  <a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</header></div>
+<div class="wrap withside withtoc">
+<aside class="side"><nav aria-label="Documentation"><b>Get started</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/migrating/">Moving services onto Roundhouse</a><b>Use it</b><a href="/docs/api/" aria-current="page">API</a><a href="/docs/mcp/">MCP gateway</a><a href="/docs/prompts/">Prompts, shadow traffic and feedback</a><a href="/docs/operations/">Operations</a><b>How it works</b><a href="/docs/architecture/">Architecture</a><a href="/docs/benchmarks/">Benchmarks</a><a href="/docs/roadmap/">Roadmap</a></nav></aside>
+<main id="main">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Roundhouse</a><span aria-hidden="true">/</span><a href="/docs/">Docs</a><span aria-hidden="true">/</span><a href="/docs/api/">API</a></nav>
+<article class="prose">
+<h1 id="api">API</h1>
+<h2 id="connecting-applications">Connecting applications<a class="anchor" href="#connecting-applications" aria-label="Link to this section">#</a></h2>
+<p>Each application (or tenant) can reach Roundhouse in one of three ways,
+chosen per application in the console (Applications, then Connect) or with
+<code>POST /admin/api/keys/{name}/endpoint</code>:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Base URL</th>
+<th>Credential</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Shared URL with an API key (<code>off</code>, the default)</td>
+<td><code>https://llm.example.com/v1</code></td>
+<td>The application's key</td>
+</tr>
+<tr>
+<td>Private URL with an API key (<code>url_and_key</code>)</td>
+<td><code>https://llm.example.com/e/rhe_.../v1</code></td>
+<td>The application's key. A key of another application is refused on this URL.</td>
+</tr>
+<tr>
+<td>Private URL only (<code>url_only</code>)</td>
+<td><code>https://llm.example.com/e/rhe_.../v1</code></td>
+<td>None: the URL is the credential. For tools that cannot send headers.</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Private URLs contain 192 random bits. Only their SHA-256 is stored, so the
+full URL is shown once, when it is made.</li>
+<li>Only the model endpoints are reachable under a private URL.</li>
+<li>Anthropic clients use the private URL without <code>/v1</code> as their base URL.</li>
+<li>Whatever the mode, requests are counted against the application, with its
+limits, budgets, tags and allowed models.</li>
+</ul>
+<pre><code class="language-bash"># Give an application a private URL that also needs its key
+curl -X POST -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/keys/acme-corp/endpoint \
+  -d '{&quot;mode&quot;:&quot;url_and_key&quot;}'
+# -&gt; {&quot;endpoint_path&quot;: &quot;/e/rhe_.../v1&quot;, ...}  (shown once)
+
+# Switch to URL only (same URL), make a new URL, or remove it
+-d '{&quot;mode&quot;:&quot;url_only&quot;}'
+-d '{&quot;mode&quot;:&quot;url_only&quot;,&quot;regenerate&quot;:true}'
+-d '{&quot;mode&quot;:&quot;off&quot;}'
+</code></pre>
+<h2 id="model-endpoints">Model endpoints<a class="anchor" href="#model-endpoints" aria-label="Link to this section">#</a></h2>
+<p>Authenticate with a virtual key: <code>Authorization: Bearer rh-live_...</code>, or
+<code>x-api-key: rh-live_...</code> for Anthropic clients. With a private URL, send the
+same requests to <code>/e/rhe_.../v1/...</code>.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST /v1/chat/completions</code></td>
+<td>OpenAI chat, streaming and non-streaming. Unknown fields pass through.</td>
+</tr>
+<tr>
+<td><code>POST /v1/messages</code></td>
+<td>Anthropic Messages, streaming and non-streaming.</td>
+</tr>
+<tr>
+<td><code>POST /v1/messages/count_tokens</code></td>
+<td>A local estimate. No upstream call.</td>
+</tr>
+<tr>
+<td><code>POST /v1/embeddings</code></td>
+<td>Sent to providers that offer embeddings. Others are skipped.</td>
+</tr>
+<tr>
+<td><code>POST /v1/responses</code></td>
+<td>OpenAI Responses API, sent to providers that offer it. Others are skipped.</td>
+</tr>
+<tr>
+<td><code>GET /v1/models</code></td>
+<td>The model names this key may use.</td>
+</tr>
+<tr>
+<td><code>POST /v1/images/generations</code>, <code>POST /v1/images/edits</code></td>
+<td>Image generation and edits (multipart), sent to OpenAI-compatible providers, with failover.</td>
+</tr>
+<tr>
+<td><code>POST /v1/audio/speech</code></td>
+<td>Text to speech; the audio is returned as the provider sent it.</td>
+</tr>
+<tr>
+<td><code>POST /v1/audio/transcriptions</code>, <code>POST /v1/audio/translations</code></td>
+<td>Speech to text (multipart uploads). The <code>model</code> field is rewritten for each target, so failover works.</td>
+</tr>
+<tr>
+<td><code>POST /v1/rerank</code></td>
+<td>Reranking (Cohere, Jina, vLLM and other <code>/rerank</code> APIs).</td>
+</tr>
+<tr>
+<td><code>/v1/files</code>, <code>/v1/batches</code></td>
+<td>The OpenAI Files and Batch APIs. See <a href="#files-and-batches">batches</a>.</td>
+</tr>
+<tr>
+<td><code>POST /mcp</code></td>
+<td>The <a href="/docs/mcp/">MCP gateway</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Images, audio and rerank are routed by model name with the same failover,
+limits, budgets and recording as chat. Tokens are taken from the usage the
+provider reports (input and output tokens for images and newer audio
+models, billed search units for Cohere rerank); set <code>prices</code> on the
+provider for endpoints the price catalogue does not cover.</p>
+<h3 id="files-and-batches">Files and batches<a class="anchor" href="#files-and-batches" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-yaml">batches:
+  provider: openai     # the provider account that holds files and batches
+  discount: 0.5        # batch price factor (default 0.5)
+</code></pre>
+<p><code>POST /v1/files</code> uploads to <code>batches.provider</code> (a key with
+<code>allow_overrides</code> may pick another with <code>X-Gateway-Provider</code>), and the
+gateway remembers which provider and key hold each file and batch, and
+which application created it. Every later call (<code>GET /v1/files/{id}</code>,
+<code>/content</code>, <code>DELETE</code>, <code>POST /v1/batches</code>, <code>GET /v1/batches/{id}</code>,
+<code>/cancel</code>) goes to the same account, and an application only ever sees its
+own files and batches; <code>GET /v1/files</code> and <code>GET /v1/batches</code> list them.</p>
+<p>When a batch completes (seen by a client reading it, or by a check every
+two minutes), Roundhouse reads its output file once and records the tokens
+per model against the application, priced at <code>discount</code> times the normal
+price. Batch spend counts toward budgets and shows in usage reports with
+endpoint <code>batch</code>. Needs <code>database.url</code>.</p>
+<h3 id="request-headers">Request headers<a class="anchor" href="#request-headers" aria-label="Link to this section">#</a></h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Header</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>X-Gateway-Tags: feature=summarize,env=prod</code></td>
+<td>Tags for this request. Tags set on the key win.</td>
+</tr>
+<tr>
+<td><code>X-Gateway-Cache: no-store</code> or <code>refresh</code></td>
+<td>Skip the response cache, or fetch a fresh answer and store it.</td>
+</tr>
+<tr>
+<td><code>X-Gateway-Route: anthropic/claude-sonnet-4-5</code></td>
+<td>Use only this target. It must be one of the model's configured targets. Needs <code>allow_overrides</code> on the key.</td>
+</tr>
+<tr>
+<td><code>X-Gateway-No-Fallback: true</code></td>
+<td>Try only the first target in strategy order. Needs <code>allow_overrides</code> on the key.</td>
+</tr>
+<tr>
+<td><code>traceparent</code></td>
+<td>Continue the client's trace.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="response-headers">Response headers<a class="anchor" href="#response-headers" aria-label="Link to this section">#</a></h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Header</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>X-Request-Id</code></td>
+<td>The request's id, also used in the console and the admin API.</td>
+</tr>
+<tr>
+<td><code>X-Gateway-Provider</code>, <code>X-Gateway-Upstream-Model</code></td>
+<td>What served the request.</td>
+</tr>
+<tr>
+<td><code>X-Gateway-Attempts</code></td>
+<td>Upstream calls made.</td>
+</tr>
+<tr>
+<td><code>X-Gateway-Cost-USD</code></td>
+<td>Cost, when known at response time (non-streaming).</td>
+</tr>
+<tr>
+<td><code>X-Gateway-Cache</code></td>
+<td><code>hit</code> or <code>miss</code> for models with caching.</td>
+</tr>
+<tr>
+<td><code>X-Gateway-Guardrails</code></td>
+<td>What a guardrail redacted, for example <code>redacted: pii/email=1</code>.</td>
+</tr>
+<tr>
+<td><code>X-Gateway-Budget-Warning</code></td>
+<td>The key is over a soft budget.</td>
+</tr>
+<tr>
+<td><code>x-ratelimit-*</code></td>
+<td>Remaining requests and tokens for keys with limits.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="errors">Errors<a class="anchor" href="#errors" aria-label="Link to this section">#</a></h3>
+<p>Errors use the OpenAI shape on OpenAI endpoints and the Anthropic shape on
+<code>/v1/messages</code>:</p>
+<pre><code class="language-json">{&quot;error&quot;: {&quot;message&quot;: &quot;...&quot;, &quot;type&quot;: &quot;rate_limit_error&quot;, &quot;param&quot;: null, &quot;code&quot;: &quot;rate_limited&quot;}}
+</code></pre>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Type / code</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td><code>invalid_request_error</code></td>
+<td>Bad request, unknown route target, or <code>guardrail_blocked</code></td>
+</tr>
+<tr>
+<td>401</td>
+<td><code>authentication_error</code></td>
+<td>Missing, unknown, expired or disabled key</td>
+</tr>
+<tr>
+<td>403</td>
+<td><code>permission_error</code></td>
+<td>Model not allowed for this key, or <code>overrides_not_allowed</code></td>
+</tr>
+<tr>
+<td>404</td>
+<td><code>not_found_error</code> / <code>model_not_found</code></td>
+<td>No alias matches the model name</td>
+</tr>
+<tr>
+<td>429</td>
+<td><code>rate_limit_error</code></td>
+<td>The key's <code>rpm</code> or <code>tpm</code> was reached, or every provider key is resting. <code>Retry-After</code> is set.</td>
+</tr>
+<tr>
+<td>429</td>
+<td><code>insufficient_quota</code></td>
+<td>The key's hard budget is spent</td>
+</tr>
+<tr>
+<td>502, 503, 504</td>
+<td><code>api_error</code></td>
+<td>Every target failed. The message names the last failure.</td>
+</tr>
+</tbody>
+</table></div>
+<p>A provider's 4xx that is the client's fault (a bad parameter, for example) is
+returned as is, without failover.</p>
+<h2 id="admin-api">Admin API<a class="anchor" href="#admin-api" aria-label="Link to this section">#</a></h2>
+<p>All admin endpoints need <code>Authorization: Bearer &lt;server.admin_token&gt;</code>. The
+usage and request endpoints also need a database.</p>
+<h3 id="keys">Keys<a class="anchor" href="#keys" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-bash"># Create. The secret is in the response, once.
+curl -X POST -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/keys \
+  -d '{&quot;name&quot;:&quot;billing-service&quot;,&quot;models&quot;:[&quot;smart&quot;],&quot;tags&quot;:{&quot;team&quot;:&quot;payments&quot;},&quot;rpm&quot;:600,&quot;daily_budget_usd&quot;:50}'
+
+# List, with today's and this month's spend
+curl -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/keys
+
+# Change limits
+curl -X PATCH -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/keys/billing-service \
+  -d '{&quot;rpm&quot;:1200,&quot;allow_overrides&quot;:true}'
+
+# Rotate. The old secret keeps working for the grace period.
+curl -X POST -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/keys/billing-service/rotate \
+  -d '{&quot;grace_period&quot;:&quot;24h&quot;}'
+
+# Revoke
+curl -X DELETE -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/keys/billing-service
+</code></pre>
+<p>Key fields: <code>name</code>, <code>models</code>, <code>tags</code>, <code>rpm</code>, <code>tpm</code>, <code>daily_budget_usd</code>,
+<code>monthly_budget_usd</code>, <code>budget_mode</code>, <code>expires_at</code>, <code>disabled</code>,
+<code>allow_overrides</code>. Keys defined in the config file are listed but read-only.</p>
+<h3 id="usage">Usage<a class="anchor" href="#usage" aria-label="Link to this section">#</a></h3>
+<p><code>GET /admin/api/usage</code> returns totals: requests, errors, fallbacks, cache
+hits, tokens, cost, average latency and time to first token.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>group_by</code></td>
+<td>Any of <code>key</code>, <code>model</code>, <code>provider</code>, <code>upstream_model</code>, <code>hour</code>, <code>day</code></td>
+</tr>
+<tr>
+<td><code>key</code>, <code>model</code>, <code>provider</code></td>
+<td>Filters</td>
+</tr>
+<tr>
+<td><code>from</code>, <code>to</code></td>
+<td>RFC 3339 times or dates. Default: the last 7 days.</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>GET /admin/api/usage/tags?tag=team</code> returns totals per tag value. Add
+<code>group_by=key</code> to split them by application.</p>
+<pre><code class="language-bash">curl -H &quot;Authorization: Bearer $ADMIN&quot; &quot;https://llm.example.com/admin/api/usage?group_by=key,provider&quot;
+curl -H &quot;Authorization: Bearer $ADMIN&quot; &quot;https://llm.example.com/admin/api/usage?group_by=day,model&amp;key=billing-service&amp;from=2026-12-01&quot;
+</code></pre>
+<h3 id="requests">Requests<a class="anchor" href="#requests" aria-label="Link to this section">#</a></h3>
+<p><code>GET /admin/api/requests</code> is the request log, newest first. Filters: <code>key</code>,
+<code>model</code>, <code>provider</code>, <code>status</code>, <code>error_class</code>, <code>tag=k:v</code>, <code>fallback=true</code>,
+<code>since</code>, <code>before</code> and <code>limit</code>. Page with the returned <code>next_before</code>.</p>
+<p><code>GET /admin/api/requests/{id}</code> returns one request with its full attempt
+chain, skipped targets included.</p>
+<h3 id="providers-and-models">Providers and models<a class="anchor" href="#providers-and-models" aria-label="Link to this section">#</a></h3>
+<p>Providers and models added here are stored in the database and take effect
+immediately, without a restart. Entries from the config file are listed
+with <code>&quot;source&quot;: &quot;config&quot;</code> and cannot be changed here.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /admin/api/settings/providers</code></td>
+<td>Every provider with its settings, key labels and hints, and the models using it</td>
+</tr>
+<tr>
+<td><code>POST /admin/api/settings/providers</code></td>
+<td>Add a provider with its keys</td>
+</tr>
+<tr>
+<td><code>PUT /admin/api/settings/providers/{name}</code></td>
+<td>Change a provider's settings (keys are kept)</td>
+</tr>
+<tr>
+<td><code>DELETE /admin/api/settings/providers/{name}</code></td>
+<td>Remove a provider that no model uses</td>
+</tr>
+<tr>
+<td><code>POST /admin/api/settings/providers/{name}/keys</code></td>
+<td>Add a key: <code>{&quot;label&quot;: &quot;...&quot;, &quot;value&quot;: &quot;...&quot;}</code></td>
+</tr>
+<tr>
+<td><code>DELETE /admin/api/settings/providers/{name}/keys/{label}</code></td>
+<td>Remove a key</td>
+</tr>
+<tr>
+<td><code>POST /admin/api/settings/providers/{name}/test</code></td>
+<td>Check each key with a free read-only call, and list the provider's models</td>
+</tr>
+<tr>
+<td><code>POST /admin/api/settings/test-provider</code></td>
+<td>The same check before saving (body as for adding)</td>
+</tr>
+<tr>
+<td><code>GET /admin/api/settings/models</code></td>
+<td>Every model alias with its targets</td>
+</tr>
+<tr>
+<td><code>POST /admin/api/settings/models</code></td>
+<td>Add a model alias</td>
+</tr>
+<tr>
+<td><code>PUT /admin/api/settings/models/{alias}</code></td>
+<td>Replace a model alias's settings</td>
+</tr>
+<tr>
+<td><code>DELETE /admin/api/settings/models/{alias}</code></td>
+<td>Remove a model alias</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-bash">curl -X POST -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/settings/providers -d '{
+  &quot;name&quot;: &quot;mistral&quot;, &quot;type&quot;: &quot;openai_compat&quot;, &quot;base_url&quot;: &quot;https://api.mistral.ai/v1&quot;,
+  &quot;keys&quot;: [{&quot;label&quot;: &quot;prod&quot;, &quot;value&quot;: &quot;...&quot;}, {&quot;label&quot;: &quot;spare&quot;, &quot;value&quot;: &quot;...&quot;}]
+}'
+curl -X POST -H &quot;Authorization: Bearer $ADMIN&quot; https://llm.example.com/admin/api/settings/models -d '{
+  &quot;alias&quot;: &quot;docs-search&quot;, &quot;strategy&quot;: &quot;fallback&quot;,
+  &quot;targets&quot;: [{&quot;provider&quot;: &quot;mistral&quot;, &quot;model&quot;: &quot;mistral-large-latest&quot;},
+              {&quot;provider&quot;: &quot;openrouter&quot;, &quot;model&quot;: &quot;mistralai/mistral-large&quot;}],
+  &quot;cache_ttl&quot;: &quot;1h&quot;
+}'
+</code></pre>
+<p>Provider fields: <code>type</code>, <code>base_url</code>, <code>headers</code>, <code>api_version</code>, <code>max_tokens</code>,
+<code>pricing_sync</code>, <code>prices</code>; for Bedrock <code>region</code>, <code>auth_mode</code>,
+<code>auth_profile</code> and <code>aws</code> (<code>access_key_id</code>, <code>secret_access_key</code>). Model
+fields: <code>strategy</code>, <code>targets</code> (<code>provider</code>, <code>model</code>, <code>weight</code>,
+<code>context_window</code>), <code>max_attempts</code>, <code>ttft</code>, <code>idle</code>, <code>total</code>, <code>cache_ttl</code>,
+<code>cache_scope</code>. A change that would make the configuration invalid is
+refused with <code>400 invalid_configuration</code>. Adding keys needs
+<code>server.secret_key</code>.</p>
+<h3 id="stored-payloads">Stored payloads<a class="anchor" href="#stored-payloads" aria-label="Link to this section">#</a></h3>
+<p><code>GET /admin/api/requests/{id}/payload</code> returns the stored request and
+response bodies when <a href="/docs/configuration/#payloads">payload logging</a> is on:</p>
+<pre><code class="language-json">{&quot;request_id&quot;: &quot;...&quot;, &quot;created_at&quot;: &quot;...&quot;, &quot;request&quot;: &quot;{...}&quot;, &quot;response&quot;: &quot;{...}&quot;,
+ &quot;request_truncated&quot;: false, &quot;response_truncated&quot;: false}
+</code></pre>
+<p>It answers 404 with code <code>payload_logging_off</code> when the feature is off, and
+<code>payload_not_stored</code> when this request was not covered.</p>
+<h3 id="providers">Providers<a class="anchor" href="#providers" aria-label="Link to this section">#</a></h3>
+<p><code>GET /admin/api/providers</code> returns each provider key's state (healthy,
+cooling down or parked), requests in flight and last error, and each
+target's circuit state and measured latency.</p>
+<h2 id="health-and-metrics">Health and metrics<a class="anchor" href="#health-and-metrics" aria-label="Link to this section">#</a></h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /healthz</code></td>
+<td>The process is up.</td>
+</tr>
+<tr>
+<td><code>GET /readyz</code></td>
+<td>Ready for traffic. Reports whether the database and Redis answer, and returns 503 while draining on shutdown.</td>
+</tr>
+<tr>
+<td><code>GET /metrics</code></td>
+<td>Prometheus metrics. Needs <code>server.metrics_token</code>. See <a href="/docs/operations/#metrics">operations</a>.</td>
+</tr>
+</tbody>
+</table></div>
+
+</article>
+<nav class="pn" aria-label="Previous and next"><a class="prev" href="/docs/migrating/"><span>Previous</span>Moving services onto Roundhouse</a><a class="next" href="/docs/mcp/"><span>Next</span>MCP gateway</a></nav>
+<p class="meta">Updated 2026-12-11 · <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/api.md">Edit this page on GitHub</a></p>
+</main>
+<aside class="toc"><b>On this page</b><nav aria-label="On this page"><a href="#connecting-applications">Connecting applications</a><a href="#model-endpoints">Model endpoints</a><a href="#admin-api">Admin API</a><a href="#health-and-metrics">Health and metrics</a></nav></aside>
+</div>
+<footer class="ft"><div class="in">
+  <div><a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a><p>The open-source LLM gateway, written in Go. Apache-2.0, with nothing held back for a paid tier.</p></div>
+  <div><b>Docs</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a></div>
+  <div><b>Guides</b><a href="/guides/claude-code/">Claude Code through a gateway</a><a href="/guides/llm-failover/">LLM failover</a><a href="/guides/cost-tracking/">Cost tracking and budgets</a><a href="/guides/self-hosted-models/">Ollama and vLLM</a></div>
+  <div><b>Compare</b><a href="/compare/litellm/">LiteLLM alternative</a><a href="/compare/portkey/">Portkey alternative</a><a href="/compare/bifrost/">Bifrost alternative</a><a href="/compare/kong/">Kong AI Gateway alternative</a></div>
+  <div><b>Project</b><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
+</div></footer>
+<script>
+{const hd=document.getElementById('hd'),root=document.documentElement
+const s=()=>hd.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',s,{passive:true});s()
+document.getElementById('theme').addEventListener('click',()=>{const d=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=d?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch(e){}})
+document.querySelectorAll('.prose pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.onclick=()=>navigator.clipboard.writeText(p.innerText).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});p.append(b)})}
+</script>
+</body>
+</html>

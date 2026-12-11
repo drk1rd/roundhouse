@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operating Roundhouse: console, metrics, alerts and tracing</title>
+<meta name="description" content="Run the Roundhouse LLM gateway in production: the console, Prometheus metrics, spend and failure alerts, OpenTelemetry tracing, and what to do in an outage.">
+<link rel="canonical" href="https://roundhouse.drk1rd.com/docs/operations/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Roundhouse">
+<meta property="og:title" content="Operating Roundhouse: console, metrics, alerts and tracing">
+<meta property="og:description" content="Run the Roundhouse LLM gateway in production: the console, Prometheus metrics, spend and failure alerts, OpenTelemetry tracing, and what to do in an outage.">
+<meta property="og:url" content="https://roundhouse.drk1rd.com/docs/operations/">
+<meta property="og:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Operating Roundhouse: console, metrics, alerts and tracing">
+<meta name="twitter:description" content="Run the Roundhouse LLM gateway in production: the console, Prometheus metrics, spend and failure alerts, OpenTelemetry tracing, and what to do in an outage.">
+<meta name="twitter:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta name="theme-color" content="#0b0d0f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/page.css">
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"TechArticle","about":{"@type":"SoftwareApplication","applicationCategory":"DeveloperApplication","name":"Roundhouse","operatingSystem":"Linux, macOS, Windows","url":"https://roundhouse.drk1rd.com/"},"author":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"dateModified":"2026-12-11","description":"Run the Roundhouse LLM gateway in production: the console, Prometheus metrics, spend and failure alerts, OpenTelemetry tracing, and what to do in an outage.","headline":"Operations","image":"https://roundhouse.drk1rd.com/assets/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"name":"Operating Roundhouse: console, metrics, alerts and tracing","publisher":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"url":"https://roundhouse.drk1rd.com/docs/operations/"},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/","name":"Roundhouse","position":1},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/","name":"Docs","position":2},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/operations/","name":"Operations","position":3}]}]</script>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hd" id="hd"><header>
+  <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg><span class="wm">Roundhouse</span></a>
+  <nav aria-label="Site"><a href="/docs/" aria-current="true">Docs</a><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <span class="spacer"></span>
+  <a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</header></div>
+<div class="wrap withside withtoc">
+<aside class="side"><nav aria-label="Documentation"><b>Get started</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/migrating/">Moving services onto Roundhouse</a><b>Use it</b><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a><a href="/docs/prompts/">Prompts, shadow traffic and feedback</a><a href="/docs/operations/" aria-current="page">Operations</a><b>How it works</b><a href="/docs/architecture/">Architecture</a><a href="/docs/benchmarks/">Benchmarks</a><a href="/docs/roadmap/">Roadmap</a></nav></aside>
+<main id="main">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Roundhouse</a><span aria-hidden="true">/</span><a href="/docs/">Docs</a><span aria-hidden="true">/</span><a href="/docs/operations/">Operations</a></nav>
+<article class="prose">
+<h1 id="operations">Operations</h1>
+<h2 id="console">Console<a class="anchor" href="#console" aria-label="Link to this section">#</a></h2>
+<p>Open the gateway's address in a browser and sign in with single sign-on
+(if <code>server.sso</code> is set) or <code>server.admin_token</code>. The console is built into
+the binary. What each person can do depends on their
+<a href="/docs/configuration/#single-sign-on">role</a>.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Page</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Overview</td>
+<td>Spend, requests, error rate, fallback rate, latency and tokens against the previous period; spend and requests over time; top applications, models and providers; recent failovers</td>
+</tr>
+<tr>
+<td>Usage and cost</td>
+<td>Totals grouped by any mix of application, model, provider, upstream model, hour or day; split by a tag; CSV export</td>
+</tr>
+<tr>
+<td>Request log</td>
+<td>Every request with filters. Open one to see each attempt, skipped targets and why, and, with payload logging on, the prompt and response as a conversation or raw JSON.</td>
+</tr>
+<tr>
+<td>Provider health</td>
+<td>Each provider key's state, requests in flight and last error, and each model's circuit. Refreshed every 10 seconds.</td>
+</tr>
+<tr>
+<td>Providers</td>
+<td>Add providers and keys, test keys, see which models use each provider. No restart.</td>
+</tr>
+<tr>
+<td>Models</td>
+<td>Create model names and their ordered targets, strategies, timeouts and caching. No restart.</td>
+</tr>
+<tr>
+<td>MCP servers</td>
+<td>Add MCP servers and their credentials, see their tools and connection state. See <a href="/docs/mcp/">MCP gateway</a>.</td>
+</tr>
+<tr>
+<td>Applications</td>
+<td>One entry per application or tenant: its key, how it connects (shared URL, private URL with key, private URL only), allowed models and MCP tools, limits, budgets and spend. Create, edit, rotate and revoke.</td>
+</tr>
+<tr>
+<td>Audit log</td>
+<td>Who changed what, and every sign-in. Admins only.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The admin token is kept only in the browser tab's session storage; an SSO
+session is an HttpOnly cookie. Pages are
+served with a strict Content-Security-Policy and load nothing from other
+origins. Set <code>server.dashboard: false</code> to turn the console off and keep the
+admin API.</p>
+<h2 id="metrics">Metrics<a class="anchor" href="#metrics" aria-label="Link to this section">#</a></h2>
+<p><code>GET /metrics</code> serves Prometheus metrics when <code>server.metrics_token</code> is set.</p>
+<pre><code class="language-yaml">scrape_configs:
+  - job_name: roundhouse
+    authorization: { credentials: &quot;&lt;metrics token&gt;&quot; }
+    static_configs: [ { targets: [ &quot;roundhouse:8080&quot; ] } ]
+</code></pre>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Labels</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>roundhouse_requests_total</code></td>
+<td>key, route, provider, status</td>
+<td>Requests by outcome</td>
+</tr>
+<tr>
+<td><code>roundhouse_attempts_total</code></td>
+<td>route, provider, result</td>
+<td>Upstream calls by result class</td>
+</tr>
+<tr>
+<td><code>roundhouse_tokens_total</code></td>
+<td>key, route, provider, type</td>
+<td>Prompt, completion, cached and reasoning tokens</td>
+</tr>
+<tr>
+<td><code>roundhouse_cost_usd_total</code></td>
+<td>key, route, provider</td>
+<td>Spend</td>
+</tr>
+<tr>
+<td><code>roundhouse_request_duration_seconds</code></td>
+<td>route, provider, stream</td>
+<td>Latency histogram</td>
+</tr>
+<tr>
+<td><code>roundhouse_ttft_seconds</code></td>
+<td>route, provider</td>
+<td>Time to first token histogram (streams)</td>
+</tr>
+<tr>
+<td><code>roundhouse_provider_key_state</code></td>
+<td>provider, key, state</td>
+<td>1 for the current state: healthy, cooling or dead (parked)</td>
+</tr>
+<tr>
+<td><code>roundhouse_provider_key_in_flight</code></td>
+<td>provider, key</td>
+<td>Requests in flight</td>
+</tr>
+<tr>
+<td><code>roundhouse_circuit_open</code></td>
+<td>provider, model</td>
+<td>1 while a circuit is open or half-open</td>
+</tr>
+<tr>
+<td><code>roundhouse_cache_hits_total</code>, <code>_misses_total</code>, <code>_evictions_total</code>, <code>_entries</code>, <code>_bytes</code></td>
+<td></td>
+<td>Response cache</td>
+</tr>
+<tr>
+<td><code>roundhouse_guardrail_actions_total</code></td>
+<td>rule, action</td>
+<td>Blocks and redactions</td>
+</tr>
+<tr>
+<td><code>roundhouse_usage_queue_depth</code>, <code>_written_total</code>, <code>_spilled_total</code>, <code>_replayed_total</code>, <code>_lost_total</code>, <code>_failed_batches_total</code></td>
+<td></td>
+<td>Usage writer</td>
+</tr>
+<tr>
+<td><code>roundhouse_export_written_total</code>, <code>_dropped_total</code></td>
+<td>sink</td>
+<td>ClickHouse export</td>
+</tr>
+</tbody>
+</table></div>
+<p>Useful alerts beyond the built-in ones:</p>
+<pre><code class="language-promql"># Usage records are being lost
+increase(roundhouse_usage_lost_total[10m]) &gt; 0
+# More than 5% of requests failed after every fallback
+sum(rate(roundhouse_requests_total{status=&quot;error&quot;}[5m])) / sum(rate(roundhouse_requests_total[5m])) &gt; 0.05
+</code></pre>
+<h2 id="alerts">Alerts<a class="anchor" href="#alerts" aria-label="Link to this section">#</a></h2>
+<p>Roundhouse posts alerts to Slack incoming webhooks, or as JSON to any URL.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Event</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>key_parked</code>, <code>key_recovered</code></td>
+<td>A provider rejected a key (401, 403 or 402) and traffic moved off it; it works again</td>
+</tr>
+<tr>
+<td><code>circuit_open</code>, <code>circuit_closed</code></td>
+<td>A model kept failing and traffic is skipping it; it recovered</td>
+</tr>
+<tr>
+<td><code>budget_threshold</code></td>
+<td>A key crossed a share of its daily or monthly budget (80% and 100% by default)</td>
+</tr>
+<tr>
+<td><code>error_spike</code></td>
+<td>A model's error rate after all fallbacks crossed the threshold</td>
+</tr>
+<tr>
+<td><code>usage_spilling</code>, <code>usage_lost</code></td>
+<td>Postgres is unreachable and usage is going to disk; records could not be stored at all</td>
+</tr>
+<tr>
+<td><code>spend_spike</code></td>
+<td>An application's last hour cost at least 3 times its usual hour (the average of the previous 7 days) and at least $1. Checked every 10 minutes.</td>
+</tr>
+<tr>
+<td><code>budget_forecast</code></td>
+<td>An application, team or customer is on track to exceed its monthly budget at the last 7 days' pace; says when it runs out. At most once a day each.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Each alert (event and subject) is sent at most once per <code>alerts.cooldown</code>.
+Every alert is also logged. Webhook URLs are treated as secrets.</p>
+<h2 id="forecasts">Forecasts<a class="anchor" href="#forecasts" aria-label="Link to this section">#</a></h2>
+<p>The <strong>Overview</strong> page shows each application's, team's and customer's spend
+so far this month, its average daily spend over the last 7 days, the
+projected month-end total at that pace, and its monthly budget: over
+budget, with the day it runs out, or the share of the budget it will use.
+The same data is at <code>GET /admin/api/forecast</code>.</p>
+<h2 id="tracing">Tracing<a class="anchor" href="#tracing" aria-label="Link to this section">#</a></h2>
+<p>Set <code>tracing.endpoint</code> to an OTLP/HTTP collector (Jaeger, Tempo, Honeycomb,
+Grafana Cloud and others).</p>
+<ul>
+<li>Every model request is a span with the key, tags, model, the provider and
+model that served it, status, tokens, cost and time to first token.</li>
+<li>Each upstream attempt is a child span. Skipped targets are span events.</li>
+<li>A client's <code>traceparent</code> is continued.</li>
+<li>Prompt and response text is never put on spans.</li>
+</ul>
+<h2 id="logs">Logs<a class="anchor" href="#logs" aria-label="Link to this section">#</a></h2>
+<p>JSON on stdout. With <code>usage.log_requests</code> on, each request is one line with
+its id, key, model, provider, status, tokens, cost and latency. Provider
+keys, virtual keys and webhook URLs never appear in logs.</p>
+<h2 id="clickhouse">ClickHouse<a class="anchor" href="#clickhouse" aria-label="Link to this section">#</a></h2>
+<p>Set <code>clickhouse.url</code> to send a copy of every request record to ClickHouse
+for analytics alongside Postgres. Postgres stays the system of record:
+budgets and the console read from it.</p>
+<ul>
+<li>At startup Roundhouse creates the table if it does not exist: a
+MergeTree partitioned by month and ordered by key and time.</li>
+<li>Records are inserted in batches of up to 1000, or every second, as
+<code>JSONEachRow</code> over HTTP.</li>
+<li>The export never blocks requests. If ClickHouse is down or slow, its
+queue fills and records are dropped from the export (they stay in
+Postgres). Drops are counted in <code>roundhouse_export_dropped_total</code>.</li>
+</ul>
+<pre><code class="language-sql">SELECT virtual_key, sum(cost_usd) AS spend
+FROM roundhouse_requests
+WHERE created_at &gt; now() - INTERVAL 30 DAY
+GROUP BY virtual_key ORDER BY spend DESC;
+</code></pre>
+<h2 id="when-postgres-is-unavailable">When Postgres is unavailable<a class="anchor" href="#when-postgres-is-unavailable" aria-label="Link to this section">#</a></h2>
+<p>Requests keep working. Usage records wait in memory, then in spill files
+under <code>usage.spill_dir</code>, and are written when Postgres returns. A
+<code>usage_spilling</code> alert is sent. Keys created at runtime stay usable from the
+in-memory snapshot. Budgets keep counting in memory and are reconciled once
+the database is back.</p>
+<h2 id="shutdown">Shutdown<a class="anchor" href="#shutdown" aria-label="Link to this section">#</a></h2>
+<p>On SIGTERM, <code>/readyz</code> starts returning 503 so load balancers stop sending
+traffic. In-flight requests and streams get <code>server.shutdown_timeout</code> to
+finish, then queued usage records are flushed.</p>
+
+</article>
+<nav class="pn" aria-label="Previous and next"><a class="prev" href="/docs/prompts/"><span>Previous</span>Prompts, shadow traffic and feedback</a><a class="next" href="/docs/architecture/"><span>Next</span>Architecture</a></nav>
+<p class="meta">Updated 2026-12-11 · <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/operations.md">Edit this page on GitHub</a></p>
+</main>
+<aside class="toc"><b>On this page</b><nav aria-label="On this page"><a href="#console">Console</a><a href="#metrics">Metrics</a><a href="#alerts">Alerts</a><a href="#forecasts">Forecasts</a><a href="#tracing">Tracing</a><a href="#logs">Logs</a><a href="#clickhouse">ClickHouse</a><a href="#when-postgres-is-unavailable">When Postgres is unavailable</a><a href="#shutdown">Shutdown</a></nav></aside>
+</div>
+<footer class="ft"><div class="in">
+  <div><a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a><p>The open-source LLM gateway, written in Go. Apache-2.0, with nothing held back for a paid tier.</p></div>
+  <div><b>Docs</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a></div>
+  <div><b>Guides</b><a href="/guides/claude-code/">Claude Code through a gateway</a><a href="/guides/llm-failover/">LLM failover</a><a href="/guides/cost-tracking/">Cost tracking and budgets</a><a href="/guides/self-hosted-models/">Ollama and vLLM</a></div>
+  <div><b>Compare</b><a href="/compare/litellm/">LiteLLM alternative</a><a href="/compare/portkey/">Portkey alternative</a><a href="/compare/bifrost/">Bifrost alternative</a><a href="/compare/kong/">Kong AI Gateway alternative</a></div>
+  <div><b>Project</b><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
+</div></footer>
+<script>
+{const hd=document.getElementById('hd'),root=document.documentElement
+const s=()=>hd.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',s,{passive:true});s()
+document.getElementById('theme').addEventListener('click',()=>{const d=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=d?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch(e){}})
+document.querySelectorAll('.prose pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.onclick=()=>navigator.clipboard.writeText(p.innerText).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});p.append(b)})}
+</script>
+</body>
+</html>

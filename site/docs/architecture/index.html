@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM gateway architecture: routing strategies and failover rules</title>
+<meta name="description" content="How a request moves through Roundhouse: routing strategies, failover for each kind of provider error, circuit breakers, retry budgets and hedged requests.">
+<link rel="canonical" href="https://roundhouse.drk1rd.com/docs/architecture/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Roundhouse">
+<meta property="og:title" content="LLM gateway architecture: routing strategies and failover rules">
+<meta property="og:description" content="How a request moves through Roundhouse: routing strategies, failover for each kind of provider error, circuit breakers, retry budgets and hedged requests.">
+<meta property="og:url" content="https://roundhouse.drk1rd.com/docs/architecture/">
+<meta property="og:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="LLM gateway architecture: routing strategies and failover rules">
+<meta name="twitter:description" content="How a request moves through Roundhouse: routing strategies, failover for each kind of provider error, circuit breakers, retry budgets and hedged requests.">
+<meta name="twitter:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta name="theme-color" content="#0b0d0f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/page.css">
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"TechArticle","about":{"@type":"SoftwareApplication","applicationCategory":"DeveloperApplication","name":"Roundhouse","operatingSystem":"Linux, macOS, Windows","url":"https://roundhouse.drk1rd.com/"},"author":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"dateModified":"2026-12-11","description":"How a request moves through Roundhouse: routing strategies, failover for each kind of provider error, circuit breakers, retry budgets and hedged requests.","headline":"Architecture","image":"https://roundhouse.drk1rd.com/assets/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"name":"LLM gateway architecture: routing strategies and failover rules","publisher":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"url":"https://roundhouse.drk1rd.com/docs/architecture/"},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/","name":"Roundhouse","position":1},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/","name":"Docs","position":2},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/architecture/","name":"Architecture","position":3}]}]</script>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hd" id="hd"><header>
+  <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg><span class="wm">Roundhouse</span></a>
+  <nav aria-label="Site"><a href="/docs/" aria-current="true">Docs</a><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <span class="spacer"></span>
+  <a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</header></div>
+<div class="wrap withside withtoc">
+<aside class="side"><nav aria-label="Documentation"><b>Get started</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/migrating/">Moving services onto Roundhouse</a><b>Use it</b><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a><a href="/docs/prompts/">Prompts, shadow traffic and feedback</a><a href="/docs/operations/">Operations</a><b>How it works</b><a href="/docs/architecture/" aria-current="page">Architecture</a><a href="/docs/benchmarks/">Benchmarks</a><a href="/docs/roadmap/">Roadmap</a></nav></aside>
+<main id="main">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Roundhouse</a><span aria-hidden="true">/</span><a href="/docs/">Docs</a><span aria-hidden="true">/</span><a href="/docs/architecture/">Architecture</a></nav>
+<article class="prose">
+<h1 id="architecture">Architecture</h1>
+<p>Roundhouse is one Go binary. It holds no state that it cannot rebuild,
+apart from usage records waiting to be written. Postgres is the system of
+record for usage and for keys created at runtime. Redis is optional and
+only shares state between instances.</p>
+<pre><code>applications                      Roundhouse                           providers
+                       +--------------------------------+
+ billing-service ---&gt;  | auth, limits, budgets          |  ---&gt; anthropic
+ support-bot     ---&gt;  | guardrails, cache              |  ---&gt; bedrock-us
+ Claude Code     ---&gt;  | route: alias -&gt; ordered targets|  ---&gt; openrouter
+                       | call, fail over, stream        |  ---&gt; azure
+                       | record usage (async)           |
+                       +--------------------------------+
+                                |             |
+                             Postgres       Redis (optional)
+</code></pre>
+<h2 id="a-request-step-by-step">A request, step by step<a class="anchor" href="#a-request-step-by-step" aria-label="Link to this section">#</a></h2>
+<ol>
+<li><strong>Authenticate.</strong> The key's SHA-256 is looked up in an in-memory snapshot
+of all keys, from the config file and the database. No database round
+trip.</li>
+<li><strong>Resolve the model.</strong> The alias, exact or wildcard, gives an ordered list
+of targets (provider plus upstream model).</li>
+<li><strong>Check.</strong> In order: is the model allowed for the key, do routing override
+headers apply, do guardrails block or redact, is the key within its
+<code>rpm</code>, <code>tpm</code> and budgets, and is there a cached answer.</li>
+<li><strong>Order the targets</strong> with the model's strategy.</li>
+<li><strong>Call</strong> the first usable target with the least busy usable key. On
+failure, apply the failover rules below and move on.</li>
+<li><strong>Respond.</strong> The response is converted to the client's format if the
+provider uses another one. Streams are relayed event by event.</li>
+<li><strong>Record.</strong> A usage record (key, tags, model, target, attempt chain,
+tokens, cost, latency, time to first token) goes onto a queue. A
+background writer batches records into Postgres.</li>
+</ol>
+<h2 id="strategies">Strategies<a class="anchor" href="#strategies" aria-label="Link to this section">#</a></h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Strategy</th>
+<th>Order of targets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fallback</code></td>
+<td>As written in the config.</td>
+</tr>
+<tr>
+<td><code>weighted</code></td>
+<td>Random, in proportion to <code>weight</code>. <code>weight: 0</code> targets are used only as fallbacks.</td>
+</tr>
+<tr>
+<td><code>lowest_latency</code></td>
+<td>Fastest first, by measured time to first token for streams and total latency otherwise. New targets are tried first so they get measured, and now and then a random target goes first so a slow one gets measured again.</td>
+</tr>
+<tr>
+<td><code>lowest_cost</code></td>
+<td>Cheapest first for this request's estimated tokens, using the price catalogue.</td>
+</tr>
+<tr>
+<td><code>adaptive</code></td>
+<td>Best expected result first: measured latency, inflated by the recent error rate (a target failing 10% of attempts counts as three times slower). Unmeasured targets rank with the best so they get measured, and now and then a random target goes first.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="failover">Failover<a class="anchor" href="#failover" aria-label="Link to this section">#</a></h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Upstream result</th>
+<th>What Roundhouse does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>429 rate limited</td>
+<td>That key rests: <code>Retry-After</code> if sent, otherwise 1s, 2s, 4s and so on, up to 2 minutes. Another key is tried.</td>
+</tr>
+<tr>
+<td>401, 403 (bad key), 402 (out of credit)</td>
+<td>That key is parked for 10 minutes, then one request probes it. An alert is sent. Another key is tried.</td>
+</tr>
+<tr>
+<td>5xx</td>
+<td>One retry after a short jittered wait, preferring another key, then the next target.</td>
+</tr>
+<tr>
+<td>Timeout or connection error</td>
+<td>The next target.</td>
+</tr>
+<tr>
+<td>Prompt too long for the model</td>
+<td>The next target with a larger <code>context_window</code>.</td>
+</tr>
+<tr>
+<td>Refused by a content filter</td>
+<td>Returned to the client with code <code>content_filter</code>.</td>
+</tr>
+<tr>
+<td>Any other 4xx</td>
+<td>Returned to the client: it is the request's fault, not the provider's.</td>
+</tr>
+<tr>
+<td>A 2xx that is not valid JSON</td>
+<td>Treated as a 5xx.</td>
+</tr>
+<tr>
+<td>A 2xx that is empty, or not the JSON the request asked for</td>
+<td>The next target, if the model lists it in <code>fail_over_on</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Within a provider, each request goes to the usable key with the fewest
+requests in flight.</p>
+<p><strong>Circuit breakers.</strong> Each (provider, model) pair has a breaker. By default it
+opens when at least half of five or more requests in the last minute failed
+with a 5xx, timeout or connection error. While it is open, the target is
+skipped without being called. After 30 seconds one request probes it.
+Success closes the breaker. Failure doubles the wait, up to 5 minutes.</p>
+<p><strong>Skipped targets.</strong> A target is skipped when its circuit is open, all its
+keys are resting, the prompt clearly exceeds its context window, or it
+cannot serve the endpoint (embeddings on Anthropic, for example). Skips
+appear in the attempt chain with the reason. If every target was skipped
+for health or size, one is still tried, because a guess should not fail a
+request that might have worked. If every key is resting, the client gets a
+429 with <code>Retry-After</code> set to when the first key is back.</p>
+<p><strong>Attempt budget.</strong> <code>retry.max_attempts</code> caps upstream calls per request
+across all targets and keys. <code>timeouts.total</code> caps the time.</p>
+<p><strong>Retry budget.</strong> Across requests, <code>reliability.retry_budget</code> caps the
+calls beyond the first for each model name, by default to as many as there
+were requests in the last ten seconds (and at least 10 a second). During an
+outage that keeps upstream traffic at most about double, instead of
+<code>max_attempts</code> times. A request stopped by the budget shows a
+<code>retry_budget</code> skip in its attempt chain.</p>
+<h2 id="hedged-requests">Hedged requests<a class="anchor" href="#hedged-requests" aria-label="Link to this section">#</a></h2>
+<p>With <code>hedge</code> set on a model, Roundhouse calls the first target and, if it
+has not answered by the hedge delay, calls the next target as well. For a
+non-streaming request &quot;answered&quot; means the whole reply; for a stream it
+means the first event, the same commit point used for failover. The first
+good answer is sent to the client and the other call is cancelled. It
+appears in the attempt chain as <code>hedge_lost</code> and does not count against the
+key or the circuit.</p>
+<p><code>hedge: { after: auto }</code> waits 1.5 times the first target's average latency
+(time to first token for streams), between 200ms and 10s, and 2s before
+anything has been measured. Hedging trades some extra upstream calls for a
+shorter tail: it helps most when a provider is occasionally slow rather
+than down. Hedge calls count against <code>max_attempts</code> and the retry budget.</p>
+<p>If the first target fails before the hedge is due, the request continues
+through normal failover.</p>
+<h2 id="streams">Streams<a class="anchor" href="#streams" aria-label="Link to this section">#</a></h2>
+<p>Roundhouse waits for the upstream's first event before it sends anything to
+the client. Until then a failure is invisible to the client, and the next
+target is tried. After the first event the stream is committed: if it then
+breaks, the client gets an SSE error event and the request is recorded as
+<code>partial</code>.</p>
+<p>Usage is always collected from streams. <code>stream_options.include_usage</code> is
+added to OpenAI-format requests, and the usage chunk is passed on only if
+the client asked for it.</p>
+<h2 id="request-bodies">Request bodies<a class="anchor" href="#request-bodies" aria-label="Link to this section">#</a></h2>
+<p>OpenAI-format requests sent to OpenAI-compatible providers are passed
+through as raw bytes. Only the <code>model</code> field is rewritten, so fields
+Roundhouse does not know about still reach the provider. Bodies are parsed
+fully only for translation between formats, for guardrails and for the
+cache key.</p>
+<h2 id="usage-storage">Usage storage<a class="anchor" href="#usage-storage" aria-label="Link to this section">#</a></h2>
+<ul>
+<li>Records are written by a background writer in batches (<code>COPY</code> into a
+temporary table, then an idempotent insert), so storage never slows a
+request down.</li>
+<li>The <code>requests</code> table is partitioned by month. Old partitions are dropped
+after <code>usage.retention</code>.</li>
+<li>Hourly totals are kept in a rollup table forever, so long-range reports
+stay fast.</li>
+<li>If Postgres is slow or down, records go to a spill file on disk and are
+replayed when it returns. Replays are idempotent, so nothing is counted
+twice.</li>
+</ul>
+<h2 id="cost">Cost<a class="anchor" href="#cost" aria-label="Link to this section">#</a></h2>
+<ol>
+<li>The provider's own figure, when it reports one (OpenRouter's
+<code>usage.cost</code>).</li>
+<li>Otherwise tokens multiplied by the price catalogue. The catalogue is
+synced from OpenRouter's public model list every 6 hours, together with
+context windows. Prices you set under a provider win.</li>
+</ol>
+<p>Each record says which source its cost came from.</p>
+<h2 id="keys-and-limits">Keys and limits<a class="anchor" href="#keys-and-limits" aria-label="Link to this section">#</a></h2>
+<p>Virtual keys are stored as SHA-256 hashes. Config keys and database keys are
+merged into one snapshot that is swapped atomically when keys change.
+Limits use in-memory token buckets. Budgets are seeded from usage history at
+startup and reconciled every minute. With Redis, limits are counted in
+Redis with a Lua script using Redis's clock, budgets are synced through
+Redis every second, and key changes are published to all instances.</p>
+<h2 id="packages">Packages<a class="anchor" href="#packages" aria-label="Link to this section">#</a></h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Package</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cmd/roundhouse</code></td>
+<td>CLI: <code>serve</code>, <code>check</code>, <code>keygen</code>, <code>healthcheck</code>, <code>version</code></td>
+</tr>
+<tr>
+<td><code>internal/server</code></td>
+<td>Wiring, HTTP routes, health, console</td>
+</tr>
+<tr>
+<td><code>internal/proxy</code></td>
+<td>The request path: operations per endpoint, failover, streaming, cache</td>
+</tr>
+<tr>
+<td><code>internal/provider</code></td>
+<td>Provider adapters: <code>openaicompat</code>, <code>anthropic</code>, <code>bedrock</code></td>
+</tr>
+<tr>
+<td><code>internal/translate</code></td>
+<td>OpenAI and Anthropic format translation</td>
+</tr>
+<tr>
+<td><code>internal/router</code></td>
+<td>Aliases, wildcards and strategies</td>
+</tr>
+<tr>
+<td><code>internal/keys</code>, <code>internal/health</code></td>
+<td>Provider key pools and circuit breakers</td>
+</tr>
+<tr>
+<td><code>internal/auth</code>, <code>internal/ratelimit</code>, <code>internal/budget</code></td>
+<td>Virtual keys, limits and budgets</td>
+</tr>
+<tr>
+<td><code>internal/guardrails</code></td>
+<td>Request checks</td>
+</tr>
+<tr>
+<td><code>internal/usage</code>, <code>internal/store</code></td>
+<td>Usage records and Postgres</td>
+</tr>
+<tr>
+<td><code>internal/export</code></td>
+<td>ClickHouse export</td>
+</tr>
+<tr>
+<td><code>internal/pricing</code></td>
+<td>Price catalogue</td>
+</tr>
+<tr>
+<td><code>internal/metrics</code>, <code>internal/tracing</code>, <code>internal/alerts</code></td>
+<td>Observability</td>
+</tr>
+<tr>
+<td><code>internal/shared</code></td>
+<td>Redis</td>
+</tr>
+<tr>
+<td><code>web</code></td>
+<td>The console (Svelte), embedded into the binary</td>
+</tr>
+</tbody>
+</table></div>
+
+</article>
+<nav class="pn" aria-label="Previous and next"><a class="prev" href="/docs/operations/"><span>Previous</span>Operations</a><a class="next" href="/docs/benchmarks/"><span>Next</span>Benchmarks</a></nav>
+<p class="meta">Updated 2026-12-11 · <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/architecture.md">Edit this page on GitHub</a></p>
+</main>
+<aside class="toc"><b>On this page</b><nav aria-label="On this page"><a href="#a-request-step-by-step">A request, step by step</a><a href="#strategies">Strategies</a><a href="#failover">Failover</a><a href="#hedged-requests">Hedged requests</a><a href="#streams">Streams</a><a href="#request-bodies">Request bodies</a><a href="#usage-storage">Usage storage</a><a href="#cost">Cost</a><a href="#keys-and-limits">Keys and limits</a><a href="#packages">Packages</a></nav></aside>
+</div>
+<footer class="ft"><div class="in">
+  <div><a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a><p>The open-source LLM gateway, written in Go. Apache-2.0, with nothing held back for a paid tier.</p></div>
+  <div><b>Docs</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a></div>
+  <div><b>Guides</b><a href="/guides/claude-code/">Claude Code through a gateway</a><a href="/guides/llm-failover/">LLM failover</a><a href="/guides/cost-tracking/">Cost tracking and budgets</a><a href="/guides/self-hosted-models/">Ollama and vLLM</a></div>
+  <div><b>Compare</b><a href="/compare/litellm/">LiteLLM alternative</a><a href="/compare/portkey/">Portkey alternative</a><a href="/compare/bifrost/">Bifrost alternative</a><a href="/compare/kong/">Kong AI Gateway alternative</a></div>
+  <div><b>Project</b><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
+</div></footer>
+<script>
+{const hd=document.getElementById('hd'),root=document.documentElement
+const s=()=>hd.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',s,{passive:true});s()
+document.getElementById('theme').addEventListener('click',()=>{const d=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=d?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch(e){}})
+document.querySelectorAll('.prose pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.onclick=()=>navigator.clipboard.writeText(p.innerText).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});p.append(b)})}
+</script>
+</body>
+</html>

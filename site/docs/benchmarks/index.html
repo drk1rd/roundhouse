@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM gateway benchmarks: measured overhead</title>
+<meta name="description" content="How much latency Roundhouse adds, measured with a reproducible harness that can be pointed at any LLM gateway for a fair comparison.">
+<link rel="canonical" href="https://roundhouse.drk1rd.com/docs/benchmarks/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Roundhouse">
+<meta property="og:title" content="LLM gateway benchmarks: measured overhead">
+<meta property="og:description" content="How much latency Roundhouse adds, measured with a reproducible harness that can be pointed at any LLM gateway for a fair comparison.">
+<meta property="og:url" content="https://roundhouse.drk1rd.com/docs/benchmarks/">
+<meta property="og:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="LLM gateway benchmarks: measured overhead">
+<meta name="twitter:description" content="How much latency Roundhouse adds, measured with a reproducible harness that can be pointed at any LLM gateway for a fair comparison.">
+<meta name="twitter:image" content="https://roundhouse.drk1rd.com/assets/og.png">
+<meta name="theme-color" content="#0b0d0f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/page.css">
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"TechArticle","about":{"@type":"SoftwareApplication","applicationCategory":"DeveloperApplication","name":"Roundhouse","operatingSystem":"Linux, macOS, Windows","url":"https://roundhouse.drk1rd.com/"},"author":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"dateModified":"2026-12-11","description":"How much latency Roundhouse adds, measured with a reproducible harness that can be pointed at any LLM gateway for a fair comparison.","headline":"Benchmarks","image":"https://roundhouse.drk1rd.com/assets/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"name":"LLM gateway benchmarks: measured overhead","publisher":{"@type":"Organization","logo":"https://roundhouse.drk1rd.com/icon-512.png","name":"Roundhouse","url":"https://roundhouse.drk1rd.com/"},"url":"https://roundhouse.drk1rd.com/docs/benchmarks/"},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/","name":"Roundhouse","position":1},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/","name":"Docs","position":2},{"@type":"ListItem","item":"https://roundhouse.drk1rd.com/docs/benchmarks/","name":"Benchmarks","position":3}]}]</script>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hd" id="hd"><header>
+  <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg><span class="wm">Roundhouse</span></a>
+  <nav aria-label="Site"><a href="/docs/" aria-current="true">Docs</a><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <span class="spacer"></span>
+  <a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</header></div>
+<div class="wrap withside withtoc">
+<aside class="side"><nav aria-label="Documentation"><b>Get started</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/migrating/">Moving services onto Roundhouse</a><b>Use it</b><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a><a href="/docs/prompts/">Prompts, shadow traffic and feedback</a><a href="/docs/operations/">Operations</a><b>How it works</b><a href="/docs/architecture/">Architecture</a><a href="/docs/benchmarks/" aria-current="page">Benchmarks</a><a href="/docs/roadmap/">Roadmap</a></nav></aside>
+<main id="main">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Roundhouse</a><span aria-hidden="true">/</span><a href="/docs/">Docs</a><span aria-hidden="true">/</span><a href="/docs/benchmarks/">Benchmarks</a></nav>
+<article class="prose">
+<h1 id="benchmarks">Benchmarks</h1>
+<p>The question that matters for a gateway is how much latency it adds to each
+call. Model calls take hundreds of milliseconds to minutes, so a gateway
+should add well under a millisecond.</p>
+<h2 id="method">Method<a class="anchor" href="#method" aria-label="Link to this section">#</a></h2>
+<p><code>test/bench</code> starts an upstream that answers instantly with a fixed
+completion, and a Roundhouse instance in the same process that routes the
+model <code>bench</code> to it. It sends the same load straight to the upstream, then
+through Roundhouse, and reports the difference.</p>
+<ul>
+<li>32 concurrent clients, keep-alive connections, 10 seconds per run after a
+one-second warm-up</li>
+<li>The full request path: key check, limits, routing, failover bookkeeping
+and a usage record (request logging off)</li>
+<li>One machine for everything, so the numbers include contention between the
+load generator, the gateway and the upstream</li>
+</ul>
+<pre><code class="language-bash">go run ./test/bench -c 32 -d 10s
+go run ./test/bench -c 32 -d 10s -stream
+</code></pre>
+<h2 id="results">Results<a class="anchor" href="#results" aria-label="Link to this section">#</a></h2>
+<p>Apple M5 Pro (15 cores), macOS, Go 1.27.5.</p>
+<p>Non-streaming chat completions:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align:right">Requests/s</th>
+<th style="text-align:right">p50</th>
+<th style="text-align:right">p90</th>
+<th style="text-align:right">p99</th>
+<th style="text-align:right">Errors</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Direct to upstream</td>
+<td style="text-align:right">117,407</td>
+<td style="text-align:right">241 µs</td>
+<td style="text-align:right">401 µs</td>
+<td style="text-align:right">893 µs</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>Through Roundhouse</td>
+<td style="text-align:right">59,765</td>
+<td style="text-align:right">498 µs</td>
+<td style="text-align:right">715 µs</td>
+<td style="text-align:right">1.35 ms</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td><strong>Added by Roundhouse</strong></td>
+<td style="text-align:right"></td>
+<td style="text-align:right"><strong>256 µs</strong></td>
+<td style="text-align:right"><strong>314 µs</strong></td>
+<td style="text-align:right"><strong>454 µs</strong></td>
+<td style="text-align:right"></td>
+</tr>
+</tbody>
+</table></div>
+<p>Streaming chat completions (seven SSE events per response, with usage
+collected from the stream):</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align:right">Requests/s</th>
+<th style="text-align:right">p50</th>
+<th style="text-align:right">p90</th>
+<th style="text-align:right">p99</th>
+<th style="text-align:right">Errors</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Direct to upstream</td>
+<td style="text-align:right">117,809</td>
+<td style="text-align:right">239 µs</td>
+<td style="text-align:right">399 µs</td>
+<td style="text-align:right">896 µs</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>Through Roundhouse</td>
+<td style="text-align:right">33,023</td>
+<td style="text-align:right">914 µs</td>
+<td style="text-align:right">1.27 ms</td>
+<td style="text-align:right">1.94 ms</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td><strong>Added by Roundhouse</strong></td>
+<td style="text-align:right"></td>
+<td style="text-align:right"><strong>674 µs</strong></td>
+<td style="text-align:right"><strong>874 µs</strong></td>
+<td style="text-align:right"><strong>1.05 ms</strong></td>
+<td style="text-align:right"></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="reading-the-numbers">Reading the numbers<a class="anchor" href="#reading-the-numbers" aria-label="Link to this section">#</a></h2>
+<ul>
+<li>Roundhouse adds about a quarter of a millisecond to a normal request and
+about two thirds of a millisecond to a stream. That holds at tens of
+thousands of requests per second on one machine.</li>
+<li>Streams cost more because each event is parsed to find usage and to apply
+the idle timeout. Each event is also flushed to the client as it arrives.</li>
+<li>The requests-per-second figures are limited by the load generator and the
+upstream sharing the same CPUs. In production the limit is almost always
+the providers' own rate limits.</li>
+<li>With Postgres enabled, usage is written in batches off the request path,
+so these numbers do not change.</li>
+</ul>
+<p>Run the benchmark on your own hardware before sizing a deployment.</p>
+<h2 id="reproducing-the-numbers">Reproducing the numbers<a class="anchor" href="#reproducing-the-numbers" aria-label="Link to this section">#</a></h2>
+<ul>
+<li>On your machine: <code>go run ./test/bench -c 32 -d 10s</code>, with <code>-stream</code> for
+streams, <code>-latency 200ms</code> to give the upstream a provider-like delay, and
+<code>-json</code> for machine-readable output.</li>
+<li>On a standard GitHub runner: run the <strong>Benchmark</strong> workflow from the
+repository's Actions tab. It prints the same tables in the run summary,
+so anyone can check the published figures on hardware they did not
+choose.</li>
+</ul>
+<h2 id="comparing-gateways">Comparing gateways<a class="anchor" href="#comparing-gateways" aria-label="Link to this section">#</a></h2>
+<p>The same harness measures any OpenAI-compatible gateway under identical
+conditions: the same instant upstream, the same load, the same machine.</p>
+<pre><code class="language-bash"># 1. The fixed upstream, for the gateways to call
+go run ./test/bench -serve-upstream 127.0.0.1:9999
+
+# 2. Configure the gateway under test with an OpenAI-compatible provider at
+#    http://127.0.0.1:9999 (path /v1/chat/completions or /chat/completions),
+#    and a model name, say &quot;bench&quot;, that maps to the upstream model &quot;m&quot;.
+
+# 3. Measure it
+go run ./test/bench -upstream http://127.0.0.1:9999 \
+  -target http://127.0.0.1:4000 -key &quot;$GATEWAY_KEY&quot; -model bench -name &quot;Other gateway&quot; -c 32 -d 20s
+</code></pre>
+<p>Run each gateway with request logging and its database writes in their
+default production settings, and report the machine, the concurrency and
+the duration with the results. Numbers that vendors publish for their own
+gateways are measured with different harnesses and machines, so compare
+only results measured this way.</p>
+
+</article>
+<nav class="pn" aria-label="Previous and next"><a class="prev" href="/docs/architecture/"><span>Previous</span>Architecture</a><a class="next" href="/docs/roadmap/"><span>Next</span>Roadmap</a></nav>
+<p class="meta">Updated 2026-12-11 · <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/benchmarks.md">Edit this page on GitHub</a></p>
+</main>
+<aside class="toc"><b>On this page</b><nav aria-label="On this page"><a href="#method">Method</a><a href="#results">Results</a><a href="#reading-the-numbers">Reading the numbers</a><a href="#reproducing-the-numbers">Reproducing the numbers</a><a href="#comparing-gateways">Comparing gateways</a></nav></aside>
+</div>
+<footer class="ft"><div class="in">
+  <div><a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a><p>The open-source LLM gateway, written in Go. Apache-2.0, with nothing held back for a paid tier.</p></div>
+  <div><b>Docs</b><a href="/docs/deployment/">Deployment</a><a href="/docs/configuration/">Configuration</a><a href="/docs/providers/">Providers</a><a href="/docs/api/">API</a><a href="/docs/mcp/">MCP gateway</a></div>
+  <div><b>Guides</b><a href="/guides/claude-code/">Claude Code through a gateway</a><a href="/guides/llm-failover/">LLM failover</a><a href="/guides/cost-tracking/">Cost tracking and budgets</a><a href="/guides/self-hosted-models/">Ollama and vLLM</a></div>
+  <div><b>Compare</b><a href="/compare/litellm/">LiteLLM alternative</a><a href="/compare/portkey/">Portkey alternative</a><a href="/compare/bifrost/">Bifrost alternative</a><a href="/compare/kong/">Kong AI Gateway alternative</a></div>
+  <div><b>Project</b><a href="https://github.com/drk1rd/roundhouse">GitHub</a><a href="https://github.com/drk1rd/roundhouse/releases">Releases</a><a href="https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/drk1rd/roundhouse/blob/main/SECURITY.md">Security</a></div>
+</div></footer>
+<script>
+{const hd=document.getElementById('hd'),root=document.documentElement
+const s=()=>hd.classList.toggle('scrolled',scrollY>8);addEventListener('scroll',s,{passive:true});s()
+document.getElementById('theme').addEventListener('click',()=>{const d=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;root.dataset.theme=d?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch(e){}})
+document.querySelectorAll('.prose pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.onclick=()=>navigator.clipboard.writeText(p.innerText).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});p.append(b)})}
+</script>
+</body>
+</html>
