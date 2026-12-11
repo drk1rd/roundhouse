@@ -198,6 +198,17 @@ Roundhouse posts to Slack incoming webhooks, or as JSON to any URL, when:
 Each alert is sent at most once per cooldown (default 30 minutes), and
 every alert is also logged. Webhook URLs are treated as secrets.
 
+## Tracing
+
+Set `tracing.endpoint` to an OTLP/HTTP collector (Jaeger, Tempo,
+Honeycomb, Grafana Cloud…) and every model request becomes a span:
+- It records the key, tags, model, the provider and model that served it,
+  status, tokens, cost and time to first token.
+- Each upstream attempt is a child span, and skipped targets appear as events.
+- A client's `traceparent` header is continued.
+
+Prompt and response text is never put on spans.
+
 ## Keys, limits and budgets
 
 Each application gets its own **virtual key** (`rh-live_...`). A key can be

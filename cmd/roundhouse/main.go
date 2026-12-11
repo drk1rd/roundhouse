@@ -26,6 +26,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/server"
 	"github.com/drk1rd/roundhouse/internal/store"
+	"github.com/drk1rd/roundhouse/internal/tracing"
 	"github.com/drk1rd/roundhouse/internal/usage"
 	"github.com/drk1rd/roundhouse/internal/version"
 )
@@ -165,6 +166,20 @@ func serve(args []string, stderr io.Writer) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	shutdownTracing, err := tracing.Setup(ctx, cfg.Tracing)
+	if err != nil {
+		log.Error("startup failed", "err", err)
+		return 1
+	}
+	defer func() {
+		tctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownTracing(tctx)
+	}()
+	if cfg.Tracing.Endpoint != "" {
+		log.Info("tracing enabled", "endpoint", cfg.Tracing.Endpoint, "sample_ratio", cfg.Tracing.SampleRatio)
+	}
 
 	var opts server.Options
 	if url := cfg.Database.URL.Reveal(); url != "" {

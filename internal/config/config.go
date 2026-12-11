@@ -32,6 +32,17 @@ type Config struct {
 	Pricing     Pricing             `yaml:"pricing"`
 	Cache       Cache               `yaml:"cache"`
 	Alerts      Alerts              `yaml:"alerts"`
+	Tracing     Tracing             `yaml:"tracing"`
+}
+
+// Tracing exports OpenTelemetry spans over OTLP/HTTP.
+type Tracing struct {
+	// Endpoint, e.g. http://otel-collector:4318 (path /v1/traces is added
+	// unless one is given). Empty turns tracing off.
+	Endpoint    string                   `yaml:"endpoint"`
+	Headers     map[string]secret.Secret `yaml:"headers"` // e.g. an auth header for a hosted backend
+	SampleRatio float64                  `yaml:"sample_ratio"`
+	ServiceName string                   `yaml:"service_name"`
 }
 
 // Alerts sends notices about keys, circuits, budgets, errors and storage.
@@ -376,6 +387,12 @@ func (c *Config) applyDefaults() {
 		u.LogRequests = &t
 	}
 	setDur(&c.Pricing.SyncInterval, 6*time.Hour)
+	if c.Tracing.ServiceName == "" {
+		c.Tracing.ServiceName = "roundhouse"
+	}
+	if c.Tracing.SampleRatio == 0 {
+		c.Tracing.SampleRatio = 1
+	}
 	a := &c.Alerts
 	setDur(&a.Cooldown, 30*time.Minute)
 	if a.BudgetThresholds == nil {
@@ -529,6 +546,14 @@ func (c *Config) Validate() error {
 	}
 	if r := c.Alerts.ErrorRate.Threshold; r < 0 || r > 1 {
 		add("alerts.error_rate.threshold: must be between 0 and 1")
+	}
+	if e := c.Tracing.Endpoint; e != "" {
+		if u, err := url.Parse(e); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			add("tracing.endpoint: must be an http(s) URL")
+		}
+	}
+	if r := c.Tracing.SampleRatio; r < 0 || r > 1 {
+		add("tracing.sample_ratio: must be between 0 and 1")
 	}
 	checkToken("server.admin_token", c.Server.AdminToken)
 	checkToken("server.metrics_token", c.Server.MetricsToken)

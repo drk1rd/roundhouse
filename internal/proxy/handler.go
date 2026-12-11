@@ -16,6 +16,9 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/auth"
@@ -26,6 +29,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
+	"github.com/drk1rd/roundhouse/internal/tracing"
 	"github.com/drk1rd/roundhouse/internal/usage"
 )
 
@@ -68,6 +72,12 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 	start := time.Now()
 	info := reqctx.From(r.Context())
 
+	// A request span, continuing the client's trace if it sent traceparent.
+	ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
+	ctx, span := tracing.Tracer().Start(ctx, "roundhouse "+o.name(), trace.WithSpanKind(trace.SpanKindServer))
+	defer span.End()
+	r = r.WithContext(ctx)
+
 	body, aerr := readBody(w, r, h.MaxBodyBytes)
 	if aerr != nil {
 		o.writeError(w, aerr)
@@ -102,6 +112,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 		ClientIP:       clientIP(r),
 		UserAgent:      r.UserAgent(),
 	}
+	defer func() { endRequestSpan(span, rec) }() // every path below, refusals and cache hits included
 	ex := &exec{
 		h: h, op: o, w: w, r: r, route: route, body: body, rec: rec, start: start,
 		wantUsage: gjson.GetBytes(body, "stream_options.include_usage").Bool(),

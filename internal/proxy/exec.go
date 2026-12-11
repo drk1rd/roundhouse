@@ -12,11 +12,14 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/provider"
 	"github.com/drk1rd/roundhouse/internal/router"
 	"github.com/drk1rd/roundhouse/internal/sse"
+	"github.com/drk1rd/roundhouse/internal/tracing"
 	"github.com/drk1rd/roundhouse/internal/usage"
 )
 
@@ -56,6 +59,14 @@ func (ex *exec) attempt(ctx context.Context, t router.Target, key int, body []by
 		}
 		ex.rec.Attempts = append(ex.rec.Attempts, att)
 	}()
+
+	ctx, span := tracing.Tracer().Start(ctx, "upstream "+t.Upstream.Name(), trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("roundhouse.provider", t.Upstream.Name()),
+			attribute.String("roundhouse.upstream_model", t.Model),
+			attribute.String("roundhouse.provider_key", att.Key),
+		))
+	defer func() { endAttemptSpan(span, &att, perr) }()
 
 	actx, acancel := context.WithCancelCause(ctx)
 	defer acancel(nil)

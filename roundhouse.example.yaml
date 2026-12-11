@@ -42,6 +42,15 @@ pricing:
   sync_interval: 6h              # refresh prices and context windows from OpenRouter
 
 # ---------------------------------------------------------------------------
+# Tracing (OpenTelemetry, OTLP/HTTP). One span per request, one per upstream
+# attempt; continues the client's traceparent. Prompts are never recorded.
+# ---------------------------------------------------------------------------
+# tracing:
+#   endpoint: http://otel-collector:4318
+#   sample_ratio: 1.0
+#   # headers: { x-honeycomb-team: "${HONEYCOMB_API_KEY}" }
+
+# ---------------------------------------------------------------------------
 # Alerts: posted to webhooks (Slack incoming webhooks or any JSON endpoint).
 # Without webhooks, alerts are only logged. All optional; defaults shown.
 # ---------------------------------------------------------------------------
