@@ -105,16 +105,43 @@ misses, and each instance falls back to its own budget counts.
 
 ## Kubernetes
 
-There is no Helm chart yet. The image works as a plain Deployment:
+A Helm chart is published with each release:
 
-- Mount the config from a ConfigMap at `/etc/roundhouse/roundhouse.yaml` and
-  provider keys from a Secret as environment variables.
-- Use `/healthz` for liveness and `/readyz` for readiness.
-- Set `terminationGracePeriodSeconds` above `server.shutdown_timeout` (60s by
-  default) so streams can finish during rollouts.
-- Mount a volume at `/var/lib/roundhouse` if you want spilled usage records
-  to survive a pod restart.
-- With more than one replica, configure Redis.
+```bash
+kubectl create secret generic roundhouse \
+  --from-literal=ROUNDHOUSE_ADMIN_TOKEN=$(openssl rand -hex 32) \
+  --from-literal=ROUNDHOUSE_SECRET_KEY=$(openssl rand -hex 32) \
+  --from-literal=DATABASE_URL=postgres://roundhouse:...@postgres:5432/roundhouse \
+  --from-literal=REDIS_URL=redis://redis:6379/0
+helm install roundhouse oci://ghcr.io/drk1rd/charts/roundhouse --version 0.1.0 \
+  --set existingSecret=roundhouse
+```
+
+The chart is in [`deploy/helm/roundhouse`](../deploy/helm/roundhouse); its
+`values.yaml` explains every option. It runs two replicas behind a Service
+with:
+
+- the gateway's config in a ConfigMap, built from `config:` in the values,
+  with `${VAR}` references filled from the Secret (or use the
+  [secret manager references](configuration.md#secret-managers));
+- `/readyz` and `/healthz` probes, a `preStop` pause and a 75-second grace
+  period so streams finish during rollouts, zero-downtime rolling updates and
+  a PodDisruptionBudget;
+- a non-root, read-only container with every capability dropped;
+- optional Ingress, a Gateway API **HTTPRoute** (with a long request timeout
+  for streams), a HorizontalPodAutoscaler, and a Prometheus Operator
+  ServiceMonitor for `/metrics`;
+- a ServiceAccount you can annotate for cloud identities: an IAM role for
+  Bedrock and Secrets Manager, or a Google service account for Vertex AI and
+  Secret Manager.
+
+The chart does not run Postgres or Redis; point it at yours. With more than
+one replica, set `REDIS_URL` so limits, budgets and the cache are shared.
+
+Without Helm, the image works as a plain Deployment: mount the config at
+`/etc/roundhouse/roundhouse.yaml`, use the probes above, set
+`terminationGracePeriodSeconds` above `server.shutdown_timeout`, and mount
+`/var/lib/roundhouse` if spilled usage records should survive a restart.
 
 ## Postgres
 

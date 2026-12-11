@@ -40,6 +40,30 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  chart:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # push the chart to GHCR as an OCI artifact
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: package and push the Helm chart
+        env:
+          TAG: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          helm() { go run helm.sh/helm/v3/cmd/helm@v3.19.0 "$@"; }
+          echo "$TOKEN" | helm registry login ghcr.io -u "$ACTOR" --password-stdin
+          helm package deploy/helm/roundhouse --version "${TAG#v}" --app-version "$TAG" -d dist
+          helm push "dist/roundhouse-${TAG#v}.tgz" "oci://ghcr.io/${OWNER,,}/charts"
+
   image:
     runs-on: ubuntu-latest
     permissions:

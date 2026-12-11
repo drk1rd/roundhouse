@@ -1,0 +1,19 @@
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "roundhouse.fullname" . }}
+  labels: {{- include "roundhouse.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "roundhouse.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.serviceMonitor.interval }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ .Values.serviceMonitor.tokenSecret.name | default (include "roundhouse.secretName" .) }}
+          key: {{ .Values.serviceMonitor.tokenSecret.key }}
+{{- end }}

@@ -1,0 +1,13 @@
+Roundhouse is starting. Once ready:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "roundhouse.fullname" . }} 8080:{{ .Values.service.port }}
+
+Then open http://localhost:8080 and sign in with the admin token to add
+providers, models and applications. Applications call
+http://{{ include "roundhouse.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/v1
+with their own key.
+{{- if gt (int .Values.replicaCount) 1 }}
+
+With more than one replica, give REDIS_URL so rate limits, budgets and the
+cache are shared between them.
+{{- end }}

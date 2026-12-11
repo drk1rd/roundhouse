@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "roundhouse.fullname" . }}
+  labels: {{- include "roundhouse.labels" . | nindent 4 }}
+data:
+  roundhouse.yaml: |
+{{ toYaml .Values.config | indent 4 }}

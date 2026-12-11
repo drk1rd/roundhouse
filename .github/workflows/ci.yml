@@ -60,6 +60,12 @@ jobs:
         run: go test ./internal/sse -run='^$' -fuzz=FuzzReader -fuzztime=30s
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: helm chart
+        run: |
+          go run helm.sh/helm/v3/cmd/helm@v3.19.0 lint deploy/helm/roundhouse
+          go run helm.sh/helm/v3/cmd/helm@v3.19.0 template rh deploy/helm/roundhouse \
+            --set httpRoute.enabled=true --set ingress.enabled=true --set autoscaling.enabled=true \
+            --set serviceMonitor.enabled=true --set secretEnv.DATABASE_URL=postgres://x > /dev/null
 
   lint:
     runs-on: ubuntu-latest

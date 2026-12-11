@@ -1,0 +1,105 @@
+# Roundhouse Helm chart values. The gateway needs a Postgres database for
+# usage history and console-managed providers; this chart does not run one.
+
+image:
+  repository: ghcr.io/drk1rd/roundhouse
+  tag: ""            # defaults to the chart's appVersion
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+
+# The gateway's config file (roundhouse.yaml), as YAML. ${VAR} references
+# are filled from the environment, so keep secrets in `secretEnv` or
+# `existingSecret` and refer to them here.
+config:
+  server:
+    admin_token: "${ROUNDHOUSE_ADMIN_TOKEN}"
+    secret_key: "${ROUNDHOUSE_SECRET_KEY}"
+    metrics_token: "${ROUNDHOUSE_METRICS_TOKEN:-}"
+  database:
+    url: "${DATABASE_URL}"
+  redis:
+    url: "${REDIS_URL:-}"   # set when replicaCount > 1 to share limits, budgets and the cache
+
+# Secret environment variables. Either name an existing Secret, or let the
+# chart create one from `secretEnv` (handy for trying it out; prefer an
+# existing Secret, External Secrets or a CSI driver in production).
+existingSecret: ""
+secretEnv: {}
+#  ROUNDHOUSE_ADMIN_TOKEN: ""
+#  ROUNDHOUSE_SECRET_KEY: ""
+#  DATABASE_URL: postgres://roundhouse:...@postgres:5432/roundhouse
+#  REDIS_URL: redis://redis:6379/0
+
+# Extra plain environment variables (for example VAULT_ADDR, AWS_REGION).
+env: []
+
+serviceAccount:
+  create: true
+  name: ""
+  # For cloud identities: eks.amazonaws.com/role-arn (Bedrock, Secrets
+  # Manager) or iam.gke.io/gcp-service-account (Vertex AI, Secret Manager).
+  annotations: {}
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# A plain Ingress...
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: llm.example.com
+  tls: []
+
+# ...or a Gateway API HTTPRoute, attached to an existing Gateway.
+httpRoute:
+  enabled: false
+  parentRefs:
+    - name: gateway
+      namespace: gateway-system
+  hostnames: [llm.example.com]
+  # Streams can run for minutes; ask the Gateway not to cut them short.
+  timeouts:
+    request: 600s
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 512Mi }
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Prometheus Operator ServiceMonitor for /metrics (needs metrics_token).
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  tokenSecret: { name: "", key: ROUNDHOUSE_METRICS_TOKEN }
+
+# How long in-flight requests and streams get to finish on shutdown.
+terminationGracePeriodSeconds: 75
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  fsGroup: 65532
+  seccompProfile: { type: RuntimeDefault }
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
