@@ -62,9 +62,25 @@ type Key struct {
 	AllowOverrides bool      `json:"allow_overrides"`
 	CreatedAt      time.Time `json:"created_at,omitzero"`
 	UpdatedAt      time.Time `json:"updated_at,omitzero"`
+	// EndpointMode says how the application's private URL may be used:
+	// off (none), url_and_key (the URL plus this key) or url_only (the URL
+	// alone is the credential).
+	EndpointMode string `json:"endpoint_mode"`
+	EndpointHint string `json:"endpoint_hint,omitempty"` // the start and end of the URL token
 
-	creds []credential
+	creds    []credential
+	endpoint [32]byte // SHA-256 of the URL token, when EndpointMode is not off
 }
+
+// Endpoint modes.
+const (
+	EndpointOff       = "off"
+	EndpointURLAndKey = "url_and_key"
+	EndpointURLOnly   = "url_only"
+)
+
+// EndpointPrefix starts every private URL token.
+const EndpointPrefix = "rhe_"
 
 // credential is one accepted secret. until is set for a rotated-out secret
 // that is still accepted during a grace period.
@@ -92,8 +108,9 @@ type entry struct {
 }
 
 type snapshot struct {
-	byHash map[[32]byte]entry
-	byName map[string]*Key
+	byHash     map[[32]byte]entry
+	byName     map[string]*Key
+	byEndpoint map[[32]byte]*Key
 }
 
 // Store holds every key, indexed by hash.
@@ -122,7 +139,8 @@ func NewStore(vks []config.VirtualKey, log *slog.Logger) *Store {
 				MonthlyBudgetUSD: vk.MonthlyBudgetUSD, BudgetMode: mode,
 			},
 			ExpiresAt: vk.ExpiresAt, Disabled: vk.Disabled, AllowOverrides: vk.AllowOverrides,
-			creds: []credential{{hash: h}},
+			EndpointMode: EndpointOff,
+			creds:        []credential{{hash: h}},
 		})
 	}
 	s.SetDBKeys(nil)
@@ -132,7 +150,7 @@ func NewStore(vks []config.VirtualKey, log *slog.Logger) *Store {
 // SetDBKeys replaces the database keys. A database key whose name clashes
 // with a config key is ignored: the config file wins.
 func (s *Store) SetDBKeys(db []*Key) {
-	snap := &snapshot{byHash: map[[32]byte]entry{}, byName: map[string]*Key{}}
+	snap := &snapshot{byHash: map[[32]byte]entry{}, byName: map[string]*Key{}, byEndpoint: map[[32]byte]*Key{}}
 	add := func(k *Key) {
 		if _, dup := snap.byName[k.Name]; dup {
 			s.log.Warn("virtual key name is also in the config file; the config key wins", "name", k.Name)
@@ -141,6 +159,9 @@ func (s *Store) SetDBKeys(db []*Key) {
 		snap.byName[k.Name] = k
 		for _, c := range k.creds {
 			snap.byHash[c.hash] = entry{key: k, cred: c}
+		}
+		if k.EndpointMode == EndpointURLAndKey || k.EndpointMode == EndpointURLOnly {
+			snap.byEndpoint[k.endpoint] = k
 		}
 	}
 	for _, k := range s.config {
@@ -206,6 +227,62 @@ func (s *Store) Authenticate(r *http.Request) (*Key, string) {
 		return nil, ErrInvalid
 	}
 	return k, ""
+}
+
+// Errors from AuthenticateEndpoint.
+const (
+	ErrEndpoint      = "Unknown or disabled endpoint URL."
+	ErrEndpointKey   = "This endpoint URL needs its application's API key. Send it as `Authorization: Bearer <key>`."
+	ErrEndpointOther = "This API key belongs to a different application than this endpoint URL."
+)
+
+// AuthenticateEndpoint finds the application for a private URL token. In
+// url_and_key mode the request must also carry that application's key; in
+// url_only mode the token alone is enough.
+func (s *Store) AuthenticateEndpoint(token string, r *http.Request) (*Key, string) {
+	if !strings.HasPrefix(token, EndpointPrefix) || len(token) > 128 {
+		return nil, ErrEndpoint
+	}
+	h := sha256.Sum256([]byte(token))
+	k, ok := s.snap.Load().byEndpoint[h]
+	if !ok || subtle.ConstantTimeCompare(h[:], k.endpoint[:]) != 1 {
+		return nil, ErrEndpoint
+	}
+	if k.Disabled || (k.ExpiresAt != nil && s.now().After(*k.ExpiresAt)) {
+		return nil, ErrEndpoint
+	}
+	if k.EndpointMode == EndpointURLOnly {
+		return k, ""
+	}
+	if bearer(r) == "" {
+		return nil, ErrEndpointKey
+	}
+	byKey, msg := s.Authenticate(r)
+	if byKey == nil {
+		return nil, msg
+	}
+	if byKey != k {
+		return nil, ErrEndpointOther
+	}
+	return k, ""
+}
+
+// GenerateEndpoint makes a new private URL token and its SHA-256.
+func GenerateEndpoint() (token string, hash [32]byte, err error) {
+	var b [24]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", hash, err
+	}
+	token = EndpointPrefix + base64.RawURLEncoding.EncodeToString(b[:])
+	return token, sha256.Sum256([]byte(token)), nil
+}
+
+// EndpointHintOf is the part of a token shown in listings.
+func EndpointHintOf(token string) string {
+	if len(token) < 16 {
+		return token
+	}
+	return token[:len(EndpointPrefix)+4] + "..." + token[len(token)-4:]
 }
 
 func bearer(r *http.Request) string {

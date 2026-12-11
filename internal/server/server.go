@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/budget"
 	"github.com/drk1rd/roundhouse/internal/cache"
+	"github.com/drk1rd/roundhouse/internal/catalog"
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/export"
 	"github.com/drk1rd/roundhouse/internal/guardrails"
@@ -31,9 +33,6 @@ import (
 	"github.com/drk1rd/roundhouse/internal/keys"
 	"github.com/drk1rd/roundhouse/internal/metrics"
 	"github.com/drk1rd/roundhouse/internal/pricing"
-	"github.com/drk1rd/roundhouse/internal/provider/anthropic"
-	"github.com/drk1rd/roundhouse/internal/provider/bedrock"
-	"github.com/drk1rd/roundhouse/internal/provider/openaicompat"
 	"github.com/drk1rd/roundhouse/internal/proxy"
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
@@ -46,22 +45,29 @@ import (
 
 // Server is the Roundhouse HTTP server.
 type Server struct {
-	cfg        *config.Config
-	log        *slog.Logger
-	keys       *auth.Store
-	api        *proxy.Handler
-	pools      map[string]*keys.Pool
-	health     *health.Registry
-	prices     *pricing.Catalog
-	metrics    *metrics.Metrics
-	db         *pgxpool.Pool
-	dbKeys     *auth.DBKeys
-	budgets    *budget.Tracker
-	alerts     *alerts.Notifier
-	shared     *shared.Client
-	clickhouse *export.ClickHouse
-	writer     *usage.Writer
-	draining   atomic.Bool
+	cfg             *config.Config
+	log             *slog.Logger
+	keys            *auth.Store
+	api             *proxy.Handler
+	topo            *atomic.Pointer[topology] // providers, key pools and routes in use
+	router          *router.Router            // stable; its table is swapped
+	catalog         *catalog.Store            // nil without a database
+	catMu           sync.Mutex                // serialises catalog changes
+	catLoaded       atomic.Bool               // the database's catalog has been loaded
+	catLoadedLogged bool
+	keyPolicy       keys.Policy
+	onKeyEvent      func(provider, key string, parked bool, msg string)
+	health          *health.Registry
+	prices          *pricing.Catalog
+	metrics         *metrics.Metrics
+	db              *pgxpool.Pool
+	dbKeys          *auth.DBKeys
+	budgets         *budget.Tracker
+	alerts          *alerts.Notifier
+	shared          *shared.Client
+	clickhouse      *export.ClickHouse
+	writer          *usage.Writer
+	draining        atomic.Bool
 }
 
 // Options are the parts built outside the server.
@@ -86,48 +92,16 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		FailureRate: cb.FailureRate, OpenFor: cb.OpenFor.D(), MaxOpenFor: cb.MaxOpenFor.D(),
 	}, log)
 
-	ups := map[string]router.Upstream{}
-	pools := map[string]*keys.Pool{}
-	for name, p := range cfg.Providers {
-		labels := make([]string, len(p.Keys))
-		for i, k := range p.Keys {
-			labels[i] = k.Label
-		}
-		if p.Type == "bedrock" {
-			labels = []string{name + "-aws"} // one set of AWS credentials
-		}
-		pools[name] = keys.NewPool(name, labels, policy, log)
-		switch p.Type {
-		case "anthropic":
-			ups[name] = anthropic.New(name, p, pools[name])
-		case "bedrock":
-			b, err := bedrock.New(context.Background(), name, p, pools[name])
-			if err != nil {
-				return nil, fmt.Errorf("provider %s: %w", name, err)
-			}
-			ups[name] = b
-		default: // openai_compat, azure_openai
-			ups[name] = openaicompat.New(name, p, pools[name])
-		}
-	}
-	rt, err := router.New(cfg.Models, ups)
-	if err != nil {
-		return nil, err
-	}
-
-	static := map[string]map[string]pricing.Price{}
-	for name, p := range cfg.Providers {
-		for model, pr := range p.Prices {
-			if static[name] == nil {
-				static[name] = map[string]pricing.Price{}
-			}
-			static[name][model] = pricing.Price{Input: pr.Input / 1e6, Output: pr.Output / 1e6, CachedInput: pr.CachedInput / 1e6}
-		}
-	}
-	prices := pricing.New(static, log)
+	prices := pricing.New(nil, log)
+	topo := new(atomic.Pointer[topology])
 
 	m := metrics.New()
-	m.WatchState(pools, reg)
+	m.WatchState(func() map[string]*keys.Pool {
+		if t := topo.Load(); t != nil {
+			return t.pools
+		}
+		return nil
+	}, reg)
 	var specs []guardrails.Spec
 	for _, g := range cfg.Guardrails {
 		specs = append(specs, guardrails.Spec{Name: g.Name, Action: g.Action, Detectors: g.Detectors,
@@ -138,19 +112,15 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		return nil, err
 	}
 	var limiter ratelimit.Limiter = ratelimit.NewMemory()
+	// Always present: models with caching can be added at runtime. An
+	// unused memory cache costs nothing.
 	var respCache cache.Store
-	for _, md := range cfg.Models {
-		if md.Cache == nil {
-			continue
-		}
-		if opts.Shared != nil {
-			respCache = opts.Shared.Cache(cfg.Cache.MaxEntryBytes)
-		} else {
-			mem := cache.NewMemory(cfg.Cache.MaxBytes, cfg.Cache.MaxEntryBytes)
-			m.WatchCache(mem.Stats)
-			respCache = mem
-		}
-		break
+	if opts.Shared != nil {
+		respCache = opts.Shared.Cache(cfg.Cache.MaxEntryBytes)
+	} else {
+		mem := cache.NewMemory(cfg.Cache.MaxBytes, cfg.Cache.MaxEntryBytes)
+		m.WatchCache(mem.Stats)
+		respCache = mem
 	}
 	if opts.Shared != nil {
 		limiter = opts.Shared.Limiter()
@@ -168,17 +138,15 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		}
 	}
 	notifier := newNotifier(cfg, log)
-	for _, p := range pools {
-		p.OnChange = func(provider, key string, parked bool, msg string) {
-			if parked {
-				notifier.Notify(alerts.Event{Kind: alerts.KeyParked, Severity: alerts.Critical, Subject: provider + "/" + key,
-					Title:  fmt.Sprintf("Provider key %s/%s was rejected", provider, key),
-					Text:   "Traffic moved to other keys and targets. It is tried again later. Provider said: " + msg,
-					Fields: map[string]string{"provider": provider, "key": key}})
-			} else {
-				notifier.Notify(alerts.Event{Kind: alerts.KeyRecovered, Severity: alerts.Info, Subject: provider + "/" + key,
-					Title: fmt.Sprintf("Provider key %s/%s works again", provider, key), Text: "It is back in rotation."})
-			}
+	keyHook := func(provider, key string, parked bool, msg string) {
+		if parked {
+			notifier.Notify(alerts.Event{Kind: alerts.KeyParked, Severity: alerts.Critical, Subject: provider + "/" + key,
+				Title:  fmt.Sprintf("Provider key %s/%s was rejected", provider, key),
+				Text:   "Traffic moved to other keys and targets. It is tried again later. Provider said: " + msg,
+				Fields: map[string]string{"provider": provider, "key": key}})
+		} else {
+			notifier.Notify(alerts.Event{Kind: alerts.KeyRecovered, Severity: alerts.Info, Subject: provider + "/" + key,
+				Title: fmt.Sprintf("Provider key %s/%s works again", provider, key), Text: "It is back in rotation."})
 		}
 	}
 	reg.OnChange = func(provider, model string, open bool, lastErr string) {
@@ -218,8 +186,22 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		sinks = append(sinks, opts.Sink)
 	}
 
-	return &Server{
+	var cat *catalog.Store
+	if opts.DB != nil {
+		cat = &catalog.Store{DB: opts.DB}
+		if !cfg.Server.SecretKey.Empty() {
+			if cat.Sealer, err = catalog.NewSealer(cfg.Server.SecretKey.Reveal()); err != nil {
+				return nil, err
+			}
+		}
+	}
+	s := &Server{
 		cfg:        cfg,
+		topo:       topo,
+		router:     &router.Router{},
+		catalog:    cat,
+		keyPolicy:  policy,
+		onKeyEvent: keyHook,
 		log:        log,
 		keys:       keyStore,
 		dbKeys:     dbKeys,
@@ -228,30 +210,32 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		shared:     opts.Shared,
 		clickhouse: ch,
 		writer:     opts.Writer,
-		pools:      pools,
 		health:     reg,
 		prices:     prices,
 		metrics:    m,
 		db:         opts.DB,
 		api: &proxy.Handler{
-			Router: rt, Health: reg, Prices: prices, Sink: sinks, Log: log,
+			Health: reg, Prices: prices, Sink: sinks, Log: log,
 			Limits: limiter, Budgets: budgets, Cache: respCache, Guard: guard, OnGuardrail: m.Guardrail,
 			Payloads:     payloadPolicy(cfg),
 			MaxBodyBytes: cfg.Server.MaxBodyBytes, RetryBackoff: rel.RetryBackoff.D(),
 		},
-	}, nil
+	}
+	s.api.Router = s.router
+	// Start with the config file's providers and models; the database's are
+	// added once it is reachable (see Start).
+	t, err := s.build(context.Background(), nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	s.install(t)
+	return s, nil
 }
 
 // Start runs background jobs (price sync, partition maintenance) until ctx
 // ends.
 func (s *Server) Start(ctx context.Context) {
-	var sources []pricing.Source
-	for name, p := range s.cfg.Providers {
-		if p.PricingSync == "openrouter" {
-			sources = append(sources, pricing.Source{Provider: name, URL: p.BaseURL + "/models"})
-		}
-	}
-	go s.prices.Run(ctx, sources, s.cfg.Pricing.SyncInterval.D(), &http.Client{Timeout: 30 * time.Second})
+	go s.prices.Run(ctx, s.priceSources, s.cfg.Pricing.SyncInterval.D(), &http.Client{Timeout: 30 * time.Second})
 	go s.alerts.Run(ctx)
 	if s.clickhouse != nil {
 		go s.clickhouse.Run(ctx)
@@ -263,6 +247,9 @@ func (s *Server) Start(ctx context.Context) {
 				if err := s.dbKeys.Load(ctx); err != nil {
 					s.log.Warn("reloading virtual keys after a change notice failed", "err", err)
 				}
+				if err := s.reloadCatalog(ctx); err != nil {
+					s.log.Warn("reloading providers and models after a change notice failed", "err", err)
+				}
 			})
 		}
 	}
@@ -270,6 +257,9 @@ func (s *Server) Start(ctx context.Context) {
 		go s.alerts.WatchWriter(ctx, s.writer, 30*time.Second)
 	}
 
+	if s.catalog != nil {
+		go s.runCatalog(ctx, 30*time.Second)
+	}
 	if s.dbKeys != nil {
 		go func() {
 			// Retry quickly until the first load works (the schema may still
@@ -339,6 +329,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/v1/messages/count_tokens", s.authed(method(http.MethodPost, s.api.CountTokens)))
 	if !s.cfg.Server.AdminToken.Empty() {
 		mux.Handle("/admin/api/providers", s.admin(method(http.MethodGet, s.providersStatus)))
+		s.registerSettings(mux)
 		(&admin.Keys{Store: s.keys, DB: s.dbKeys, Budgets: s.budgets, Log: s.log}).Register(mux, s.admin)
 		if s.db != nil {
 			(&admin.Handler{DB: s.db, Log: s.log, PayloadsEnabled: s.cfg.Payloads.Enabled}).Register(mux, s.admin)
@@ -355,6 +346,7 @@ func (s *Server) Handler() http.Handler {
 	if !s.cfg.Server.MetricsToken.Empty() {
 		mux.Handle("/metrics", s.bearer(s.cfg.Server.MetricsToken.Reveal(), "metrics", s.metrics.Handler()))
 	}
+	mux.Handle("/e/", s.privateEndpoint(mux))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, apierr.New(http.StatusNotFound, apierr.TypeNotFound, "unknown_url",
 			"Unknown request URL: "+r.Method+" "+r.URL.Path+"."))
@@ -396,6 +388,11 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "draining"})
 		return
 	}
+	if s.catalog != nil && !s.catLoaded.Load() {
+		// Models defined in the database are not known yet.
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "loading"})
+		return
+	}
 	out := map[string]string{"status": "ready", "database": "not_configured", "redis": "not_configured"}
 	if s.shared != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
@@ -434,6 +431,12 @@ func (s *Server) requestID(next http.Handler) http.Handler {
 // authed requires a valid virtual key and merges the request's tags.
 func (s *Server) authed(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		info := reqctx.From(r.Context())
+		if info.Key != nil { // already authenticated by a private endpoint URL
+			info.Tags = mergeTags(info.Key.Tags, r.Header.Get("X-Gateway-Tags"))
+			next.ServeHTTP(w, r)
+			return
+		}
 		key, msg := s.keys.Authenticate(r)
 		if key == nil {
 			e := apierr.Unauthorized(msg)
@@ -444,7 +447,6 @@ func (s *Server) authed(next http.Handler) http.Handler {
 			}
 			return
 		}
-		info := reqctx.From(r.Context())
 		info.Key = key
 		info.Tags = mergeTags(key.Tags, r.Header.Get("X-Gateway-Tags"))
 		next.ServeHTTP(w, r)
@@ -486,14 +488,22 @@ func (s *Server) providersStatus(w http.ResponseWriter, _ *http.Request) {
 		Providers []prov                `json:"providers"`
 		Targets   []health.TargetStatus `json:"targets"`
 	}{Targets: s.health.Status(time.Now())}
-	names := make([]string, 0, len(s.pools))
-	for n := range s.pools {
+	pools := s.topo.Load().pools
+	names := make([]string, 0, len(pools))
+	for n := range pools {
 		names = append(names, n)
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		out.Providers = append(out.Providers, prov{Name: n, Keys: s.pools[n].Status()})
+		out.Providers = append(out.Providers, prov{Name: n, Keys: pools[n].Status()})
 	}
+	live := out.Targets[:0] // drop circuits of removed providers
+	for _, t := range out.Targets {
+		if pools[t.Provider] != nil {
+			live = append(live, t)
+		}
+	}
+	out.Targets = live
 	writeJSON(w, http.StatusOK, out)
 }
 

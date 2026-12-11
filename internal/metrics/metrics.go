@@ -107,7 +107,8 @@ func (m *Metrics) Record(r *usage.Record) {
 }
 
 // WatchState exports key and circuit state as gauges, read at scrape time.
-func (m *Metrics) WatchState(pools map[string]*keys.Pool, reg *health.Registry) {
+// pools is called on every scrape, so providers added at runtime appear.
+func (m *Metrics) WatchState(pools func() map[string]*keys.Pool, reg *health.Registry) {
 	m.Registry.MustRegister(&stateCollector{pools: pools, health: reg})
 }
 
@@ -168,7 +169,7 @@ var (
 )
 
 type stateCollector struct {
-	pools  map[string]*keys.Pool
+	pools  func() map[string]*keys.Pool
 	health *health.Registry
 }
 
@@ -179,7 +180,7 @@ func (s *stateCollector) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (s *stateCollector) Collect(ch chan<- prometheus.Metric) {
-	for name, p := range s.pools {
+	for name, p := range s.pools() {
 		for _, k := range p.Status() {
 			for _, st := range []keys.State{keys.StateHealthy, keys.StateCooling, keys.StateDead} {
 				v := 0.0

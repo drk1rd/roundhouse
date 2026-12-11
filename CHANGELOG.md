@@ -21,6 +21,11 @@ First public release.
   aware routing; attempt budgets and timeouts per model
 - Per-request routing overrides for trusted keys (`X-Gateway-Route`,
   `X-Gateway-No-Fallback`)
+- Providers, provider keys and models managed from the console or admin API
+  at runtime, without a restart, on every instance; keys encrypted with
+  AES-256-GCM; keys tested before saving
+- Three ways for an application to connect: the shared URL with its key, a
+  private URL plus its key, or a private URL alone
 - Exact-match response cache, per key or global
 - Guardrails: built-in detectors and custom patterns, block or redact
 

@@ -19,6 +19,8 @@ var (
 	ErrNameTaken  = errors.New("a key with this name already exists")
 	ErrConfigKey  = errors.New("this key is defined in the config file; change it there")
 	ErrBadRequest = errors.New("invalid key settings")
+
+	errEndpointMode = fmt.Errorf("%w: endpoint_mode must be off, url_and_key or url_only", ErrBadRequest)
 )
 
 // KeySpec is what an admin sets on a key. Nil fields are left unchanged by
@@ -94,17 +96,24 @@ func (d *DBKeys) loadAndNotify(ctx context.Context) error {
 
 const keyCols = `id::text, name, key_hash, key_prefix, prev_key_hash, prev_valid_until, models, tags,
 	rpm, tpm, coalesce(daily_budget_usd, 0)::float8, coalesce(monthly_budget_usd, 0)::float8,
-	budget_mode, expires_at, disabled, created_at, updated_at, allow_overrides`
+	budget_mode, expires_at, disabled, created_at, updated_at, allow_overrides,
+	endpoint_hash, coalesce(endpoint_hint, ''), endpoint_mode`
 
 func scanKey(row pgx.CollectableRow) (*Key, error) {
 	k := &Key{Source: SourceDB}
-	var hash, prev []byte
+	var hash, prev, ep []byte
 	var prevUntil *time.Time
 	err := row.Scan(&k.ID, &k.Name, &hash, &k.Prefix, &prev, &prevUntil, &k.Models, &k.Tags,
 		&k.Limits.RPM, &k.Limits.TPM, &k.Limits.DailyBudgetUSD, &k.Limits.MonthlyBudgetUSD,
-		&k.Limits.BudgetMode, &k.ExpiresAt, &k.Disabled, &k.CreatedAt, &k.UpdatedAt, &k.AllowOverrides)
+		&k.Limits.BudgetMode, &k.ExpiresAt, &k.Disabled, &k.CreatedAt, &k.UpdatedAt, &k.AllowOverrides,
+		&ep, &k.EndpointHint, &k.EndpointMode)
 	if err != nil {
 		return nil, err
+	}
+	if len(ep) == 32 {
+		copy(k.endpoint[:], ep)
+	} else {
+		k.EndpointMode, k.EndpointHint = EndpointOff, ""
 	}
 	var c credential
 	copy(c.hash[:], hash)
@@ -287,7 +296,8 @@ func (d *DBKeys) Revoke(ctx context.Context, name string) error {
 		return ErrConfigKey
 	}
 	tag, err := d.DB.Exec(ctx, `UPDATE virtual_keys SET revoked_at = now(), disabled = true,
-		prev_key_hash = NULL, prev_valid_until = NULL, updated_at = now()
+		prev_key_hash = NULL, prev_valid_until = NULL, updated_at = now(),
+		endpoint_hash = NULL, endpoint_hint = NULL, endpoint_mode = 'off'
 		WHERE name = $1 AND revoked_at IS NULL`, name)
 	if err != nil {
 		return err
@@ -296,6 +306,50 @@ func (d *DBKeys) Revoke(ctx context.Context, name string) error {
 		return ErrNotFound
 	}
 	return d.loadAndNotify(ctx)
+}
+
+// SetEndpoint sets how an application's private URL may be used. A new
+// token is made when regenerate is set or the application has none; it is
+// returned once (only its hash is stored). Mode off removes the URL.
+func (d *DBKeys) SetEndpoint(ctx context.Context, name, mode string, regenerate bool) (string, *Key, error) {
+	if d.Store.IsConfigKey(name) {
+		return "", nil, ErrConfigKey
+	}
+	var token string
+	var rows pgx.Rows
+	var err error
+	switch mode {
+	case EndpointOff:
+		rows, err = d.DB.Query(ctx, `UPDATE virtual_keys SET endpoint_hash = NULL, endpoint_hint = NULL,
+			endpoint_mode = 'off', updated_at = now() WHERE name = $1 AND revoked_at IS NULL RETURNING `+keyCols, name)
+	case EndpointURLAndKey, EndpointURLOnly:
+		cur, ok := d.Store.Get(name)
+		if !ok {
+			return "", nil, ErrNotFound
+		}
+		if regenerate || cur.EndpointMode == EndpointOff {
+			var h [32]byte
+			if token, h, err = GenerateEndpoint(); err != nil {
+				return "", nil, err
+			}
+			rows, err = d.DB.Query(ctx, `UPDATE virtual_keys SET endpoint_hash = $2, endpoint_hint = $3,
+				endpoint_mode = $4, updated_at = now() WHERE name = $1 AND revoked_at IS NULL RETURNING `+keyCols,
+				name, h[:], EndpointHintOf(token), mode)
+		} else {
+			rows, err = d.DB.Query(ctx, `UPDATE virtual_keys SET endpoint_mode = $2, updated_at = now()
+				WHERE name = $1 AND revoked_at IS NULL RETURNING `+keyCols, name, mode)
+		}
+	default:
+		return "", nil, errEndpointMode
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	k, err := pgx.CollectExactlyOneRow(rows, scanKey)
+	if err != nil {
+		return "", nil, mapErr(err)
+	}
+	return token, k, d.loadAndNotify(ctx)
 }
 
 func newSecret() (string, [32]byte) {

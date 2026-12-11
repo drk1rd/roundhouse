@@ -17,6 +17,10 @@ server:
   admin_token: "${ROUNDHOUSE_ADMIN_TOKEN:-}"
   # Enables GET /metrics for Prometheus (bearer token). Omit to disable.
   metrics_token: "${ROUNDHOUSE_METRICS_TOKEN:-}"
+  # Encrypts provider keys added from the console (stored in the database).
+  # Keep it out of the database and never change it once keys are stored.
+  # Generate with: openssl rand -hex 32
+  secret_key: "${ROUNDHOUSE_SECRET_KEY:-}"
 
 log:
   level: info                    # debug | info | warn | error
@@ -131,6 +135,12 @@ reliability:
     max_open_for: 5m             # the open period doubles on each failed probe
 
 # ---------------------------------------------------------------------------
+# Providers and models can be defined here, added from the console
+# (Configuration > Providers and Models), or both. Console changes take effect
+# at once on every instance, without a restart; they need database.url,
+# server.admin_token and server.secret_key. Entries in this file are
+# read-only in the console. With the console, both sections may be empty.
+#
 # Providers: upstream accounts. Each has a pool of keys; when one key is rate
 # limited, rejected or out of credit, the next key is used.
 # Keys are sent in the Authorization header only, never in URLs or logs.

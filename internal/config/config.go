@@ -197,6 +197,10 @@ type Server struct {
 	// MetricsToken enables /metrics (Prometheus, bearer auth). Leave unset
 	// to disable it.
 	MetricsToken secret.Secret `yaml:"metrics_token"`
+	// SecretKey encrypts provider keys added from the console or admin API
+	// (stored in the database). Keep it outside the database; at least 32
+	// random characters. Without it, providers can only be set in this file.
+	SecretKey secret.Secret `yaml:"secret_key"`
 }
 
 // Log holds logging settings.
@@ -343,6 +347,15 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 
 // D returns the value as a time.Duration.
 func (d Duration) D() time.Duration { return time.Duration(d) }
+
+// ParseDuration parses a Go duration ("30s") or whole days ("90d").
+func ParseDuration(s string) (time.Duration, error) {
+	var d Duration
+	if err := d.UnmarshalYAML(&yaml.Node{Kind: yaml.ScalarNode, Value: s}); err != nil {
+		return 0, fmt.Errorf("invalid duration %q", s)
+	}
+	return d.D(), nil
+}
 
 // Defaults.
 const (
@@ -551,6 +564,38 @@ func (c *Config) applyDefaults() {
 	}
 }
 
+// WithCatalog returns a copy of the config with providers and models from
+// the database added, defaulted and validated. A name already in the file
+// is an error: the file's entries cannot be changed at runtime.
+func (c *Config) WithCatalog(providers map[string]Provider, models map[string]Model) (*Config, error) {
+	cp := *c
+	cp.Providers = make(map[string]Provider, len(c.Providers)+len(providers))
+	cp.Models = make(map[string]Model, len(c.Models)+len(models))
+	for k, v := range c.Providers {
+		cp.Providers[k] = v
+	}
+	for k, v := range c.Models {
+		cp.Models[k] = v
+	}
+	for k, v := range providers {
+		if _, dup := cp.Providers[k]; dup {
+			return nil, fmt.Errorf("provider %q is defined in the config file", k)
+		}
+		cp.Providers[k] = v
+	}
+	for k, v := range models {
+		if _, dup := cp.Models[k]; dup {
+			return nil, fmt.Errorf("model %q is defined in the config file", k)
+		}
+		cp.Models[k] = v
+	}
+	cp.applyDefaults()
+	if err := cp.Validate(); err != nil {
+		return nil, err
+	}
+	return &cp, nil
+}
+
 // Validate checks the config and refuses unsafe values. All problems are
 // reported together.
 func (c *Config) Validate() error {
@@ -639,6 +684,7 @@ func (c *Config) Validate() error {
 		}
 	}
 	checkToken("server.admin_token", c.Server.AdminToken)
+	checkToken("server.secret_key", c.Server.SecretKey)
 	checkToken("server.metrics_token", c.Server.MetricsToken)
 	if !c.Server.AdminToken.Empty() && c.Server.AdminToken == c.Server.MetricsToken {
 		add("server.metrics_token: must differ from admin_token")
@@ -663,8 +709,11 @@ func (c *Config) Validate() error {
 		add("reliability.circuit_breaker.window: too short")
 	}
 
-	if len(c.Providers) == 0 {
-		add("providers: at least one provider is required")
+	// Without providers and models in the file, they are managed from the
+	// console, which needs the database and the admin token.
+	managed := !c.Database.URL.Empty() && !c.Server.AdminToken.Empty()
+	if len(c.Providers) == 0 && !managed {
+		add("providers: at least one provider is required (or set database.url and server.admin_token to add them from the console)")
 	}
 	for _, name := range sortedKeys(c.Providers) {
 		p := c.Providers[name]
@@ -730,8 +779,8 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	if len(c.Models) == 0 {
-		add("models: at least one model alias is required")
+	if len(c.Models) == 0 && !managed {
+		add("models: at least one model alias is required (or set database.url and server.admin_token to add them from the console)")
 	}
 	for _, name := range sortedKeys(c.Models) {
 		m := c.Models[name]

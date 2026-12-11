@@ -11,7 +11,9 @@ Open the gateway's address in a browser and sign in with
 | Usage and cost | Totals grouped by any mix of application, model, provider, upstream model, hour or day; split by a tag; CSV export |
 | Request log | Every request with filters. Open one to see each attempt, skipped targets and why, and, with payload logging on, the prompt and response as a conversation or raw JSON. |
 | Provider health | Each provider key's state, requests in flight and last error, and each model's circuit. Refreshed every 10 seconds. |
-| API keys | Every key with today's and this month's spend against its budgets. Create, edit, rotate and revoke. |
+| Providers | Add providers and keys, test keys, see which models use each provider. No restart. |
+| Models | Create model names and their ordered targets, strategies, timeouts and caching. No restart. |
+| Applications | One entry per application or tenant: its key, how it connects (shared URL, private URL with key, private URL only), limits, budgets and spend. Create, edit, rotate and revoke. |
 
 The token is kept only in the browser tab's session storage. Pages are
 served with a strict Content-Security-Policy and load nothing from other

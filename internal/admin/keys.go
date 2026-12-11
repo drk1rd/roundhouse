@@ -38,6 +38,7 @@ func (k *Keys) Register(mux *http.ServeMux, wrap func(http.Handler) http.Handler
 	mux.Handle("PATCH /admin/api/keys/{name}", wrap(http.HandlerFunc(k.update)))
 	mux.Handle("POST /admin/api/keys/{name}/rotate", wrap(http.HandlerFunc(k.rotate)))
 	mux.Handle("DELETE /admin/api/keys/{name}", wrap(http.HandlerFunc(k.revoke)))
+	mux.Handle("POST /admin/api/keys/{name}/endpoint", wrap(http.HandlerFunc(k.endpoint)))
 }
 
 // keyView is a key as the API shows it, with its current spend.
@@ -68,6 +69,42 @@ type secretView struct {
 
 func (k *Keys) withSecret(key *auth.Key, secret string) secretView {
 	return secretView{k.view(key), secret, "Store this key now: it is not shown again."}
+}
+
+// endpointView is returned when a private URL is made: the one time an
+// admin sees its token.
+type endpointView struct {
+	keyView
+	EndpointToken string `json:"endpoint_token,omitempty"`
+	EndpointPath  string `json:"endpoint_path,omitempty"` // append to the gateway's address
+	Note          string `json:"note,omitempty"`
+}
+
+// endpoint sets how the application's private URL may be used (or turns it
+// off), making a new URL when asked or when there is none yet.
+func (k *Keys) endpoint(w http.ResponseWriter, r *http.Request) {
+	if !k.writable(w) {
+		return
+	}
+	var body struct {
+		Mode       string `json:"mode"`
+		Regenerate bool   `json:"regenerate"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	token, key, err := k.DB.SetEndpoint(r.Context(), r.PathValue("name"), body.Mode, body.Regenerate)
+	if err != nil {
+		k.fail(w, err)
+		return
+	}
+	k.Log.Info("application endpoint changed", "name", key.Name, "mode", key.EndpointMode, "new_url", token != "")
+	out := endpointView{keyView: k.view(key)}
+	if token != "" {
+		out.EndpointToken, out.EndpointPath = token, "/e/"+token+"/v1"
+		out.Note = "Store this URL now: it is not shown again."
+	}
+	writeJSON(w, out)
 }
 
 func (k *Keys) list(w http.ResponseWriter, _ *http.Request) {

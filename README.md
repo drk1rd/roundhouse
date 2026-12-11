@@ -31,6 +31,11 @@ every application used and spent.
 - **One API for every provider.** OpenAI chat, embeddings and Responses, and
   Anthropic Messages for Claude Code. Any provider can serve either format:
   OpenAI-compatible APIs, Anthropic, Azure OpenAI and Amazon Bedrock.
+- **Everything from the console.** Add providers and keys, define model
+  names and fallbacks, and create applications without a restart. Provider
+  keys are stored encrypted.
+- **Three ways to connect.** Each application or tenant uses the shared URL
+  with its own key, a private URL plus its key, or a private URL alone.
 - **Keys, limits and budgets.** A virtual key per application with model
   allow-lists, tags, requests and tokens per minute, and daily or monthly
   spend limits. Rotate and revoke without restarts.
@@ -58,8 +63,9 @@ cp deploy/.env.example deploy/.env                   # add keys and passwords
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-Open `http://localhost:8080`, sign in with the admin token from `.env`, and
-create a key for your first application under API keys. Then point any
+Open `http://localhost:8080` and sign in with the admin token from `.env`.
+Add your provider keys under Providers, create model names under Models, and
+create an entry for each application under Applications. Then point any
 OpenAI or Anthropic client at Roundhouse:
 
 ```python

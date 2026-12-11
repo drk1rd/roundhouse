@@ -6,6 +6,8 @@
     usage: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
     requests: 'M4 6h16M4 12h16M4 18h10',
     providers: 'M12 3v4M12 17v4M3 12h4M17 12h4M12 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0',
+    connections: 'M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5',
+    models: 'M5 6h4l4 6-4 6H5M13 12h6M16 9l3 3-3 3',
     keys: 'M15 7a4 4 0 1 1-3.9 4.9L3 20v-3l2-2h2v-2h2l1.6-1.6A4 4 0 0 1 15 7zM16 9.5h.01',
     signout: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3',
     plus: 'M12 5v14M5 12h14',

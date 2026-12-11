@@ -17,6 +17,8 @@ curl localhost:8080/readyz
 ```
 
 Open `http://localhost:8080` and sign in with `ROUNDHOUSE_ADMIN_TOKEN`.
+With `ROUNDHOUSE_SECRET_KEY` set, add providers, models and applications
+from the console; the config file can then stay minimal.
 
 The Roundhouse container runs read-only, as a non-root user, with all
 capabilities dropped. Two volumes hold data worth keeping: `pgdata` (usage

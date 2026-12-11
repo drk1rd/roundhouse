@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/health"
@@ -63,16 +64,24 @@ type wildcard struct {
 	route  *Route
 }
 
-// Router resolves model names. It is read-only after New and safe for
-// concurrent use.
+// Router resolves model names. It is safe for concurrent use; Replace swaps
+// its whole table at once, so a request sees either the old or the new
+// models, never a mix.
 type Router struct {
+	t atomic.Pointer[table]
+}
+
+type table struct {
 	exact     map[string]*Route
 	wildcards []wildcard // longest prefix first
 }
 
+// Replace makes r route like other.
+func (r *Router) Replace(other *Router) { r.t.Store(other.t.Load()) }
+
 // New builds a Router from validated config and the constructed upstreams.
 func New(models map[string]config.Model, upstreams map[string]Upstream) (*Router, error) {
-	r := &Router{exact: map[string]*Route{}}
+	r := &table{exact: map[string]*Route{}}
 	for alias, m := range models {
 		route := &Route{Alias: alias, Model: m}
 		for _, t := range m.Targets {
@@ -95,16 +104,19 @@ func New(models map[string]config.Model, upstreams map[string]Upstream) (*Router
 	sort.Slice(r.wildcards, func(i, j int) bool {
 		return len(r.wildcards[i].prefix) > len(r.wildcards[j].prefix)
 	})
-	return r, nil
+	rt := &Router{}
+	rt.t.Store(r)
+	return rt, nil
 }
 
 // Resolve finds the route for a model name. Exact aliases win; then the
 // longest matching wildcard, whose "*" part replaces "$1" in target models.
 func (r *Router) Resolve(model string) (*Route, bool) {
-	if rt, ok := r.exact[model]; ok {
+	t := r.t.Load()
+	if rt, ok := t.exact[model]; ok {
 		return rt, true
 	}
-	for _, w := range r.wildcards {
+	for _, w := range t.wildcards {
 		rest, ok := strings.CutPrefix(model, w.prefix)
 		if !ok || rest == "" {
 			continue
@@ -121,8 +133,9 @@ func (r *Router) Resolve(model string) (*Route, bool) {
 
 // Aliases lists the exact (non-wildcard) aliases, sorted.
 func (r *Router) Aliases() []string {
-	out := make([]string, 0, len(r.exact))
-	for a := range r.exact {
+	t := r.t.Load()
+	out := make([]string, 0, len(t.exact))
+	for a := range t.exact {
 		out = append(out, a)
 	}
 	sort.Strings(out)

@@ -48,6 +48,16 @@ func New(static map[string]map[string]Price, log *slog.Logger) *Catalog {
 	return &Catalog{synced: map[string]map[string]info{}, static: static, log: log}
 }
 
+// SetStatic replaces the operator's fixed prices (when providers change).
+func (c *Catalog) SetStatic(static map[string]map[string]Price) {
+	if static == nil {
+		static = map[string]map[string]Price{}
+	}
+	c.mu.Lock()
+	c.static = static
+	c.mu.Unlock()
+}
+
 // Price returns the price of a model, config first.
 func (c *Catalog) Price(provider, model string) (Price, bool) {
 	c.mu.RLock()
@@ -105,12 +115,10 @@ type Source struct {
 }
 
 // Run syncs every source now and then every interval, until ctx ends.
-func (c *Catalog) Run(ctx context.Context, sources []Source, interval time.Duration, client *http.Client) {
-	if len(sources) == 0 {
-		return
-	}
+// sources is called each time, so providers added later are synced too.
+func (c *Catalog) Run(ctx context.Context, sources func() []Source, interval time.Duration, client *http.Client) {
 	sync := func() {
-		for _, s := range sources {
+		for _, s := range sources() {
 			sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			n, err := c.SyncOpenRouter(sctx, s.Provider, s.URL, client)
 			cancel()

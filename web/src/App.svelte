@@ -7,10 +7,13 @@
   import Requests from './pages/Requests.svelte'
   import Providers from './pages/Providers.svelte'
   import Keys from './pages/Keys.svelte'
+  import ProviderSettings from './pages/ProviderSettings.svelte'
+  import ModelSettings from './pages/ModelSettings.svelte'
 
   const nav = [
     { group: 'Monitoring', items: [['overview', 'Overview', Overview], ['usage', 'Usage and cost', Usage], ['requests', 'Request log', Requests], ['providers', 'Provider health', Providers]] },
-    { group: 'Access', items: [['keys', 'API keys', Keys]] },
+    { group: 'Configuration', items: [['connections', 'Providers', ProviderSettings], ['models', 'Models', ModelSettings]] },
+    { group: 'Access', items: [['keys', 'Applications', Keys]] },
   ]
   const pages = nav.flatMap((g) => g.items)
 

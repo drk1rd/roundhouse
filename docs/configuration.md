@@ -31,6 +31,27 @@ Durations are written as `500ms`, `30s`, `10m`, `6h` or `90d`.
 | `admin_token` | none | Turns on the admin API and the console. Use at least 32 random bytes (`openssl rand -hex 32`). |
 | `dashboard` | `true` | Serve the console at `/` (needs `admin_token`). |
 | `metrics_token` | none | Turns on `GET /metrics`, protected by this bearer token. |
+| `secret_key` | none | Encrypts provider keys added from the console. At least 32 random characters (`openssl rand -hex 32`). Keep it outside the database and do not change it once keys are stored. |
+
+## Managing providers and models from the console
+
+Providers and models can live in this file, in the database (added from the
+console or the [settings API](api.md#providers-and-models)), or both.
+
+- Database entries take effect at once on every instance, without a
+  restart. Instances reload them every 30 seconds, and at once when Redis is
+  configured.
+- They need `database.url`, `server.admin_token` and `server.secret_key`.
+- Provider keys are encrypted with AES-256-GCM under `server.secret_key`
+  before they are stored, and are never shown again (the console shows a
+  hint such as `sk-...4f2a`).
+- Entries in this file are read-only in the console, and a database entry
+  cannot reuse a name from the file.
+- Every change is validated together with the rest of the configuration;
+  a change that would leave a model pointing at a missing provider, or a
+  provider without keys, is refused and nothing changes.
+- With the console in use, `providers` and `models` in this file may be
+  empty.
 
 ## log
 
@@ -129,6 +150,10 @@ virtual_keys:
 | `budget_mode` | `hard` (default) refuses with `429 insufficient_quota`. `soft` allows the request and adds `X-Gateway-Budget-Warning`. |
 | `allow_overrides` | Lets the key send `X-Gateway-Route` and `X-Gateway-No-Fallback`. |
 | `expires_at`, `disabled` | Turn the key off at a set time, or now. |
+
+Applications created in the console can also get a private URL; see
+[connecting applications](api.md#connecting-applications). Keys in this file
+use the shared URL.
 
 ## guardrails
 

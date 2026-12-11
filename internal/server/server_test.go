@@ -94,6 +94,7 @@ func setupFull(t *testing.T, models, extra string, withDB bool, moreKeys ...stri
 server:
   admin_token: ` + adminToken + `
   metrics_token: ` + metricsToken + `
+  secret_key: ` + secretKey + `
 ` + extra + `
 providers:
   primary:
