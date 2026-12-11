@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -162,6 +163,17 @@ type Reliability struct {
 	// RetryBackoff is the base wait before retrying a target after a 5xx.
 	// The actual wait is jittered between 0.5x and 1.5x.
 	RetryBackoff Duration `yaml:"retry_backoff"`
+	// RetryBudget caps extra upstream calls (retries, failovers and hedges)
+	// per model, so an outage doesn't multiply traffic.
+	RetryBudget RetryBudget `yaml:"retry_budget"`
+}
+
+// RetryBudget allows, per model name, extra calls up to Ratio times the
+// requests of the last ten seconds, and always at least MinPerSecond a
+// second. Ratio 0 turns the budget off.
+type RetryBudget struct {
+	Ratio        *float64 `yaml:"ratio"`
+	MinPerSecond *int     `yaml:"min_per_second"`
 }
 
 // CircuitBreaker stops traffic to a (provider, model) that keeps failing.
@@ -275,12 +287,39 @@ func (k *ProviderKey) UnmarshalYAML(n *yaml.Node) error {
 
 // Model is a client-facing alias and the targets that can serve it.
 type Model struct {
-	Strategy string        `yaml:"strategy"` // fallback | weighted | lowest_latency | lowest_cost
+	Strategy string        `yaml:"strategy"` // fallback | weighted | lowest_latency | lowest_cost | adaptive
 	Targets  []Target      `yaml:"targets"`
 	Retry    Retry         `yaml:"retry"`
 	Timeouts ModelTimeouts `yaml:"timeouts"`
 	Cache    *ModelCache   `yaml:"cache"`
+	// Hedge sends the same request to the next target when the first is
+	// slow, and keeps whichever answers first.
+	Hedge *Hedge `yaml:"hedge"`
+	// FailOverOn lists unusable 2xx replies that move on to the next
+	// target: empty_reply, invalid_json. Non-streaming requests only.
+	FailOverOn []string `yaml:"fail_over_on"`
 }
+
+// Hedge configures hedged requests. After is a duration, or "auto" for
+// 1.5 times the target's usual latency (time to first token for streams).
+type Hedge struct {
+	After string `yaml:"after"`
+}
+
+// HedgeDelay parses After. auto is reported with ok and a zero duration.
+func (h *Hedge) HedgeDelay() (d time.Duration, auto bool, err error) {
+	if h == nil || h.After == "" {
+		return 0, false, nil
+	}
+	if h.After == "auto" {
+		return 0, true, nil
+	}
+	d, err = ParseDuration(h.After)
+	return d, false, err
+}
+
+// FailOverOnValues are the accepted fail_over_on entries.
+var FailOverOnValues = []string{"empty_reply", "invalid_json"}
 
 // Target is one (provider, upstream model) pair.
 type Target struct {
@@ -368,6 +407,11 @@ const (
 	DefaultTotal           = 10 * time.Minute
 	DefaultMaxAttempts     = 4
 	DefaultRetryBackoff    = 200 * time.Millisecond
+	// DefaultRetryBudgetRatio allows as many extra calls as requests: an
+	// outage at most doubles upstream traffic instead of multiplying it by
+	// max_attempts.
+	DefaultRetryBudgetRatio = 1.0
+	DefaultRetryBudgetMin   = 10
 )
 
 // Load reads, interpolates, decodes, defaults and validates a config file.
@@ -490,6 +534,14 @@ func (c *Config) applyDefaults() {
 	r := &c.Reliability
 	if r.RetryBackoff == 0 {
 		r.RetryBackoff = Duration(DefaultRetryBackoff)
+	}
+	if r.RetryBudget.Ratio == nil {
+		v := DefaultRetryBudgetRatio
+		r.RetryBudget.Ratio = &v
+	}
+	if r.RetryBudget.MinPerSecond == nil {
+		v := DefaultRetryBudgetMin
+		r.RetryBudget.MinPerSecond = &v
 	}
 	cb := &r.CircuitBreaker
 	if cb.Enabled == nil {
@@ -702,6 +754,12 @@ func (c *Config) Validate() error {
 	if cb.FailureRate <= 0 || cb.FailureRate > 1 {
 		add("reliability.circuit_breaker.failure_rate: must be in (0, 1]")
 	}
+	if rb := c.Reliability.RetryBudget; rb.Ratio != nil && (*rb.Ratio < 0 || *rb.Ratio > 100) {
+		add("reliability.retry_budget.ratio: must be between 0 (off) and 100")
+	}
+	if rb := c.Reliability.RetryBudget; rb.MinPerSecond != nil && *rb.MinPerSecond < 0 {
+		add("reliability.retry_budget.min_per_second: must not be negative")
+	}
 	if cb.MinRequests < 1 {
 		add("reliability.circuit_breaker.min_requests: must be at least 1")
 	}
@@ -789,9 +847,17 @@ func (c *Config) Validate() error {
 			add("%s: a wildcard alias may only have one trailing '*'", where)
 		}
 		switch m.Strategy {
-		case "fallback", "weighted", "lowest_latency", "lowest_cost":
+		case "fallback", "weighted", "lowest_latency", "lowest_cost", "adaptive":
 		default:
-			add("%s.strategy: %q is unknown (use fallback, weighted, lowest_latency or lowest_cost)", where, m.Strategy)
+			add("%s.strategy: %q is unknown (use fallback, weighted, lowest_latency, lowest_cost or adaptive)", where, m.Strategy)
+		}
+		if d, _, err := m.Hedge.HedgeDelay(); err != nil || d < 0 {
+			add("%s.hedge.after: use a duration such as 2s, or auto", where)
+		}
+		for _, v := range m.FailOverOn {
+			if !slices.Contains(FailOverOnValues, v) {
+				add("%s.fail_over_on: %q is unknown (use %s)", where, v, strings.Join(FailOverOnValues, " or "))
+			}
 		}
 		if len(m.Targets) == 0 {
 			add("%s.targets: at least one target is required", where)

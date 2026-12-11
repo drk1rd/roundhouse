@@ -131,3 +131,29 @@ func TestLowestCostOrder(t *testing.T) {
 		t.Fatalf("order = %s", got)
 	}
 }
+
+// adaptive prefers a slower target that works over a faster one that fails.
+func TestAdaptiveOrder(t *testing.T) {
+	reg := health.NewRegistry(health.BreakerConfig{}, discard) // breaker off: only scores matter
+	r, _ := New(map[string]config.Model{"x": {Strategy: "adaptive", Targets: []config.Target{
+		{Provider: "a", Model: "a"}, {Provider: "b", Model: "b"}, {Provider: "c", Model: "c"},
+	}}}, ups())
+	rt, _ := r.Resolve("x")
+	now := time.Now()
+	for range 10 {
+		reg.Get("a", "a").Record(now, health.Success, false, false, 100*time.Millisecond, "")
+		reg.Get("a", "a").Record(now, health.Failure, false, false, 0, "boom")
+		reg.Get("b", "b").Record(now, health.Success, false, false, 400*time.Millisecond, "")
+	}
+	reg.Get("c", "c").Record(now, health.Success, false, false, 900*time.Millisecond, "")
+	counts := map[string]int{}
+	for range 1000 {
+		counts[rt.Order(OrderInput{Health: reg})[0].Model]++
+	}
+	if counts["b"] < 900 {
+		t.Fatalf("the reliable target should lead: %v", counts)
+	}
+	if er, _ := reg.Get("a", "a").ErrorRate(); er < 0.3 {
+		t.Fatalf("error rate of a = %v", er)
+	}
+}

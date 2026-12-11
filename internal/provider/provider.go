@@ -26,6 +26,8 @@ const (
 	ClassContentFilter Class = "content_filter" // refused by a safety filter: return
 	ClassBadRequest    Class = "bad_request"    // other 4xx: return to client
 	ClassCancelled     Class = "cancelled"      // the client went away
+	ClassBadReply      Class = "bad_reply"      // 2xx but unusable (empty, not the JSON asked for): next target
+	ClassHedgeLost     Class = "hedge_lost"     // a hedged attempt cancelled because another answered first
 )
 
 // KeyLevel reports whether the failure belongs to the key, not the target.

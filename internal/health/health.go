@@ -61,6 +61,7 @@ type Target struct {
 	lastErr   string
 
 	latency [2]ewma // [0] non-stream total latency, [1] stream time to first token
+	errRate ewma    // recent share of failed attempts, 0..1
 }
 
 type ewma struct {
@@ -68,8 +69,9 @@ type ewma struct {
 	n int64
 }
 
-func (e *ewma) add(ms float64) {
-	const alpha = 0.2
+func (e *ewma) add(ms float64) { e.addAlpha(ms, 0.2) }
+
+func (e *ewma) addAlpha(ms, alpha float64) {
 	if e.n == 0 {
 		e.v = ms
 	} else {
@@ -141,6 +143,12 @@ func (t *Target) Record(now time.Time, o Outcome, probe bool, stream bool, laten
 			i = 1
 		}
 		t.latency[i].add(float64(latency.Microseconds()) / 1000)
+	}
+	switch o {
+	case Success:
+		t.errRate.addAlpha(0, 0.1)
+	case Failure:
+		t.errRate.addAlpha(1, 0.1)
 	}
 	if !t.cfg.Enabled {
 		return
@@ -223,6 +231,14 @@ func (t *Target) Latency(stream bool) (float64, bool) {
 	return t.latency[i].v, t.latency[i].n > 0
 }
 
+// ErrorRate returns the recent share of failed attempts (0..1) and whether
+// there is data. Failures weigh more the more recent they are.
+func (t *Target) ErrorRate() (float64, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.errRate.v, t.errRate.n > 0
+}
+
 // TargetStatus is a snapshot for admin views and metrics.
 type TargetStatus struct {
 	Provider      string       `json:"provider"`
@@ -234,6 +250,7 @@ type TargetStatus struct {
 	RecentOK      int          `json:"recent_ok"`
 	RecentFailure int          `json:"recent_failures"`
 	LastError     string       `json:"last_error,omitempty"`
+	ErrorRate     float64      `json:"error_rate"`
 }
 
 // Registry holds every target seen so far.
@@ -282,7 +299,7 @@ func (r *Registry) Status(now time.Time) []TargetStatus {
 	for _, t := range ts {
 		t.mu.Lock()
 		s := TargetStatus{Provider: t.Provider, Model: t.Model, State: t.state, LastError: t.lastErr,
-			LatencyMS: round(t.latency[0].v), TTFTMS: round(t.latency[1].v)}
+			LatencyMS: round(t.latency[0].v), TTFTMS: round(t.latency[1].v), ErrorRate: math.Round(t.errRate.v*1000) / 1000}
 		if t.state == Open && now.Before(t.openUntil) {
 			s.OpenUntil = t.openUntil
 		}

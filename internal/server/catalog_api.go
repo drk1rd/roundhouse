@@ -561,6 +561,10 @@ func modelSpecOf(m config.Model) catalog.ModelSpec {
 	if m.Cache != nil {
 		ms.CacheTTL, ms.CacheScope = m.Cache.TTL.D().String(), m.Cache.Scope
 	}
+	if m.Hedge != nil {
+		ms.HedgeAfter = m.Hedge.After
+	}
+	ms.FailOverOn = m.FailOverOn
 	return ms
 }
 

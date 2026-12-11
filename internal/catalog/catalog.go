@@ -79,6 +79,8 @@ type ModelSpec struct {
 	Total       string       `json:"total,omitempty"`
 	CacheTTL    string       `json:"cache_ttl,omitempty"`
 	CacheScope  string       `json:"cache_scope,omitempty"`
+	HedgeAfter  string       `json:"hedge_after,omitempty"`  // a duration or "auto"
+	FailOverOn  []string     `json:"fail_over_on,omitempty"` // empty_reply, invalid_json
 }
 
 // TargetSpec is one target of a model alias.
@@ -268,6 +270,10 @@ func ModelToConfig(m ModelSpec) (config.Model, error) {
 		}
 		cm.Cache = &config.ModelCache{TTL: config.Duration(v), Scope: m.CacheScope}
 	}
+	if m.HedgeAfter != "" {
+		cm.Hedge = &config.Hedge{After: m.HedgeAfter}
+	}
+	cm.FailOverOn = m.FailOverOn
 	return cm, nil
 }
 

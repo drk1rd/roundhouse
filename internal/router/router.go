@@ -174,6 +174,8 @@ func (rt *Route) Order(in OrderInput) []Target {
 		lowestLatency(ts, in.Stream, in.Health)
 	case "lowest_cost":
 		lowestCost(ts, in)
+	case "adaptive":
+		adaptive(ts, in.Stream, in.Health)
 	}
 	return ts
 }
@@ -217,6 +219,43 @@ func lowestLatency(ts []Target, stream bool, reg *health.Registry) {
 			ms = -1
 		}
 		key[i] = -ms // byKey sorts descending
+	}
+	sort.Stable(byKey{ts, key})
+	if rand.Float64() < exploreRate { //nolint:gosec // load spreading, not security
+		j := 1 + rand.IntN(len(ts)-1) //nolint:gosec
+		ts[0], ts[j] = ts[j], ts[0]
+	}
+}
+
+// adaptive ranks targets by expected latency, inflated by their recent
+// error rate: a target failing 10% of attempts counts as three times
+// slower. Unmeasured targets get the best measured score, so they are tried
+// early enough to be measured; config order breaks ties. Now and then one
+// target is tried first at random.
+func adaptive(ts []Target, stream bool, reg *health.Registry) {
+	const errWeight = 20
+	key := make([]float64, len(ts))
+	best, any := math.Inf(1), false
+	for i, t := range ts {
+		h := reg.Get(t.Upstream.Name(), t.Model)
+		ms, ok := h.Latency(stream)
+		if !ok {
+			key[i] = math.NaN()
+			continue
+		}
+		er, _ := h.ErrorRate()
+		score := max(ms, 1) * (1 + errWeight*er)
+		key[i] = -score
+		best, any = min(best, score), true
+	}
+	for i := range key {
+		if math.IsNaN(key[i]) {
+			if any {
+				key[i] = -best
+			} else {
+				key[i] = 0
+			}
+		}
 	}
 	sort.Stable(byKey{ts, key})
 	if rand.Float64() < exploreRate { //nolint:gosec // load spreading, not security

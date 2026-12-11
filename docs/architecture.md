@@ -45,6 +45,7 @@ applications                      Roundhouse                           providers
 | `weighted` | Random, in proportion to `weight`. `weight: 0` targets are used only as fallbacks. |
 | `lowest_latency` | Fastest first, by measured time to first token for streams and total latency otherwise. New targets are tried first so they get measured, and now and then a random target goes first so a slow one gets measured again. |
 | `lowest_cost` | Cheapest first for this request's estimated tokens, using the price catalogue. |
+| `adaptive` | Best expected result first: measured latency, inflated by the recent error rate (a target failing 10% of attempts counts as three times slower). Unmeasured targets rank with the best so they get measured, and now and then a random target goes first. |
 
 ## Failover
 
@@ -58,6 +59,7 @@ applications                      Roundhouse                           providers
 | Refused by a content filter | Returned to the client with code `content_filter`. |
 | Any other 4xx | Returned to the client: it is the request's fault, not the provider's. |
 | A 2xx that is not valid JSON | Treated as a 5xx. |
+| A 2xx that is empty, or not the JSON the request asked for | The next target, if the model lists it in `fail_over_on`. |
 
 Within a provider, each request goes to the usable key with the fewest
 requests in flight.
@@ -78,6 +80,32 @@ request that might have worked. If every key is resting, the client gets a
 
 **Attempt budget.** `retry.max_attempts` caps upstream calls per request
 across all targets and keys. `timeouts.total` caps the time.
+
+**Retry budget.** Across requests, `reliability.retry_budget` caps the
+calls beyond the first for each model name, by default to as many as there
+were requests in the last ten seconds (and at least 10 a second). During an
+outage that keeps upstream traffic at most about double, instead of
+`max_attempts` times. A request stopped by the budget shows a
+`retry_budget` skip in its attempt chain.
+
+## Hedged requests
+
+With `hedge` set on a model, Roundhouse calls the first target and, if it
+has not answered by the hedge delay, calls the next target as well. For a
+non-streaming request "answered" means the whole reply; for a stream it
+means the first event, the same commit point used for failover. The first
+good answer is sent to the client and the other call is cancelled. It
+appears in the attempt chain as `hedge_lost` and does not count against the
+key or the circuit.
+
+`hedge: { after: auto }` waits 1.5 times the first target's average latency
+(time to first token for streams), between 200ms and 10s, and 2s before
+anything has been measured. Hedging trades some extra upstream calls for a
+shorter tail: it helps most when a provider is occasionally slow rather
+than down. Hedge calls count against `max_attempts` and the retry budget.
+
+If the first target fails before the hedge is due, the request continues
+through normal failover.
 
 ## Streams
 

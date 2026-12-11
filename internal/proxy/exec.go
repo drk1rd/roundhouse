@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/tidwall/gjson"
@@ -26,6 +27,8 @@ import (
 var (
 	errTTFT = errors.New("no first token before the TTFT timeout")
 	errIdle = errors.New("stream idle longer than the idle timeout")
+	// errHedgeLost cancels a hedged attempt once another one has answered.
+	errHedgeLost = errors.New("another hedged attempt answered first")
 )
 
 // exec is the state of one request's attempt loop.
@@ -42,64 +45,179 @@ type exec struct {
 	ov        overrides
 
 	attempts  int           // upstream calls made (skipped targets don't count)
-	aStart    time.Time     // start of the current attempt
-	firstByte time.Duration // current attempt: TTFT (stream) or full latency
+	aStart    time.Time     // start of the committed attempt
+	firstByte time.Duration // committed attempt: TTFT (stream) or full latency
 	okBody    []byte        // the successful non-stream body, for the cache
+
+	mu sync.Mutex // guards rec.Attempts while hedged attempts run at once
+}
+
+// fetched is an upstream reply read up to the commit point: the whole body
+// of a non-streaming reply, or the first event of a stream. Nothing has
+// been written to the client yet, so it can still be dropped.
+type fetched struct {
+	t         router.Target
+	key       int
+	att       usage.Attempt
+	span      trace.Span
+	ctx       context.Context
+	cancel    context.CancelCauseFunc
+	ttft      *time.Timer
+	resp      *provider.Response
+	body      []byte     // non-stream
+	first     *sse.Event // stream
+	aStart    time.Time
+	firstByte time.Duration
+}
+
+func (f *fetched) close() {
+	if f.ttft != nil {
+		f.ttft.Stop()
+	}
+	if f.resp != nil {
+		_ = f.resp.Body.Close()
+	}
+	f.cancel(nil)
 }
 
 // attempt makes one upstream call. done means a response (success, or a
 // committed stream) went to the client and the loop must stop.
 func (ex *exec) attempt(ctx context.Context, t router.Target, key int, body []byte) (done bool, perr *provider.Error) {
-	ex.aStart = time.Now()
 	ex.firstByte = 0
-	att := usage.Attempt{Provider: t.Upstream.Name(), Model: t.Model, Key: t.Upstream.Keys().Label(key)}
-	defer func() {
-		att.LatencyMS = time.Since(ex.aStart).Milliseconds()
-		if perr != nil {
-			att.Class = string(perr.Class)
-		}
-		ex.rec.Attempts = append(ex.rec.Attempts, att)
-	}()
+	f, perr := ex.fetch(ctx, t, key, body)
+	if perr != nil {
+		return false, perr
+	}
+	ex.commit(f)
+	return true, nil
+}
 
-	ctx, span := tracing.Tracer().Start(ctx, "upstream "+t.Upstream.Name(), trace.WithSpanKind(trace.SpanKindClient),
+// fetch calls the upstream and reads its reply up to the commit point. On
+// failure the attempt is recorded and closed. It is safe to run two fetches
+// at once (hedging); it doesn't write to the client.
+func (ex *exec) fetch(ctx context.Context, t router.Target, key int, body []byte) (*fetched, *provider.Error) {
+	f := &fetched{t: t, key: key, aStart: time.Now(),
+		att: usage.Attempt{Provider: t.Upstream.Name(), Model: t.Model, Key: t.Upstream.Keys().Label(key)}}
+	ctx, f.span = tracing.Tracer().Start(ctx, "upstream "+t.Upstream.Name(), trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(
 			attribute.String("roundhouse.provider", t.Upstream.Name()),
 			attribute.String("roundhouse.upstream_model", t.Model),
-			attribute.String("roundhouse.provider_key", att.Key),
+			attribute.String("roundhouse.provider_key", f.att.Key),
 		))
-	defer func() { endAttemptSpan(span, &att, perr) }()
-
-	actx, acancel := context.WithCancelCause(ctx)
-	defer acancel(nil)
-	var ttft *time.Timer
+	f.ctx, f.cancel = context.WithCancelCause(ctx)
 	if ex.rec.Stream {
-		ttft = time.AfterFunc(ex.route.Model.Timeouts.TTFT.D(), func() { acancel(errTTFT) })
-		defer ttft.Stop()
+		f.ttft = time.AfterFunc(ex.route.Model.Timeouts.TTFT.D(), func() { f.cancel(errTTFT) })
 	}
+	if perr := ex.read(f, body); perr != nil {
+		f.close()
+		ex.finishAttempt(f, perr)
+		return nil, perr
+	}
+	return f, nil
+}
 
-	resp, err := ex.op.call(actx, t.Upstream, body, ex.rec.Stream, key)
+func (ex *exec) read(f *fetched, body []byte) *provider.Error {
+	resp, err := ex.op.call(f.ctx, f.t.Upstream, body, ex.rec.Stream, f.key)
 	if err != nil {
 		var perr *provider.Error
 		if errors.As(err, &perr) { // the adapter already classified it
-			return false, perr
+			return perr
 		}
-		return false, ex.transportErr(actx, err)
+		return ex.transportErr(f.ctx, err)
 	}
-	defer resp.Body.Close()
-	att.Status = resp.StatusCode
-
+	f.resp = resp
+	f.att.Status = resp.StatusCode
 	if !resp.OK() {
 		b, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-		if err != nil && actx.Err() != nil {
-			return false, ex.transportErr(actx, err)
+		if err != nil && f.ctx.Err() != nil {
+			return ex.transportErr(f.ctx, err)
 		}
-		return false, provider.FromResponse(resp.StatusCode, resp.Header, b)
+		return provider.FromResponse(resp.StatusCode, resp.Header, b)
 	}
-	ex.setRoute(t, key)
 	if !ex.rec.Stream {
-		return ex.finishJSON(actx, resp)
+		return ex.readJSON(f)
 	}
-	return ex.finishStream(actx, acancel, ttft, resp)
+	return ex.readFirst(f)
+}
+
+func (ex *exec) readJSON(f *fetched) *provider.Error {
+	b, err := io.ReadAll(io.LimitReader(f.resp.Body, maxResponseBody+1))
+	if err != nil {
+		return ex.transportErr(f.ctx, err)
+	}
+	if len(b) > maxResponseBody {
+		return &provider.Error{Class: provider.ClassUpstream5xx, Status: f.resp.StatusCode,
+			Message: "upstream response larger than " + strconv.Itoa(maxResponseBody) + " bytes"}
+	}
+	if !gjson.ValidBytes(b) {
+		return &provider.Error{Class: provider.ClassUpstream5xx, Status: f.resp.StatusCode,
+			Message: "upstream returned a non-JSON body for a non-streaming request"}
+	}
+	// Some providers report failures as an error object with a 2xx status.
+	if perr := ex.op.bodyError(b); perr != nil {
+		return perr
+	}
+	if perr := badReply(ex.op.name(), ex.route.Model.FailOverOn, ex.body, b); perr != nil {
+		return perr
+	}
+	f.body = b
+	f.firstByte = time.Since(f.aStart)
+	return nil
+}
+
+// readFirst reads up to the first real event, so a failure there can still
+// fail over invisibly.
+func (ex *exec) readFirst(f *fetched) *provider.Error {
+	for f.first == nil {
+		ev, err := f.resp.Events.Next()
+		if errors.Is(err, io.EOF) {
+			return &provider.Error{Class: provider.ClassUpstream5xx, Status: f.resp.StatusCode,
+				Message: "upstream closed the stream before sending any event"}
+		}
+		if err != nil {
+			var perr *provider.Error
+			if errors.As(err, &perr) {
+				return perr
+			}
+			return ex.transportErr(f.ctx, err)
+		}
+		if ev.HasData {
+			f.first = ev
+		}
+		// Comments (keep-alives such as ": OPENROUTER PROCESSING") before the
+		// commit point are dropped: we haven't chosen this upstream yet.
+	}
+	if perr := ex.op.firstError(f.first); perr != nil {
+		return perr
+	}
+	f.firstByte = time.Since(f.aStart)
+	return nil
+}
+
+// finishAttempt records the attempt and ends its span.
+func (ex *exec) finishAttempt(f *fetched, perr *provider.Error) {
+	f.att.LatencyMS = time.Since(f.aStart).Milliseconds()
+	if perr != nil {
+		f.att.Class = string(perr.Class)
+	}
+	ex.mu.Lock()
+	ex.rec.Attempts = append(ex.rec.Attempts, f.att)
+	ex.mu.Unlock()
+	endAttemptSpan(f.span, &f.att, perr)
+}
+
+// commit sends a fetched reply to the client. From here on the request is
+// answered by this upstream.
+func (ex *exec) commit(f *fetched) {
+	defer f.close()
+	defer ex.finishAttempt(f, nil)
+	ex.setRoute(f.t, f.key)
+	ex.aStart, ex.firstByte = f.aStart, f.firstByte
+	if !ex.rec.Stream {
+		ex.writeJSON(f.body)
+		return
+	}
+	ex.writeStream(f)
 }
 
 func (ex *exec) setRoute(t router.Target, key int) {
@@ -108,26 +226,8 @@ func (ex *exec) setRoute(t router.Target, key int) {
 	ex.rec.ProviderKey = t.Upstream.Keys().Label(key)
 }
 
-func (ex *exec) finishJSON(ctx context.Context, resp *provider.Response) (bool, *provider.Error) {
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody+1))
-	if err != nil {
-		return false, ex.transportErr(ctx, err)
-	}
-	if len(b) > maxResponseBody {
-		return false, &provider.Error{Class: provider.ClassUpstream5xx, Status: resp.StatusCode,
-			Message: "upstream response larger than " + strconv.Itoa(maxResponseBody) + " bytes"}
-	}
-	if !gjson.ValidBytes(b) {
-		return false, &provider.Error{Class: provider.ClassUpstream5xx, Status: resp.StatusCode,
-			Message: "upstream returned a non-JSON body for a non-streaming request"}
-	}
-	// Some providers report failures as an error object with a 2xx status.
-	if perr := ex.op.bodyError(b); perr != nil {
-		return false, perr
-	}
-	ex.firstByte = time.Since(ex.aStart)
+func (ex *exec) writeJSON(b []byte) {
 	ex.op.usage(b, ex.rec)
-
 	h := ex.w.Header()
 	h.Set("Content-Type", "application/json")
 	ex.gatewayHeaders()
@@ -138,43 +238,15 @@ func (ex *exec) finishJSON(ctx context.Context, resp *provider.Response) (bool, 
 	_, _ = ex.w.Write(b)
 	ex.okBody = b
 	ex.rec.Status, ex.rec.HTTPStatus = usage.StatusOK, http.StatusOK
-	return true, nil
 }
 
-// finishStream reads up to the first real event before writing anything, so
-// a failure there can still fail over invisibly. That first event is the
-// commit point; after it, failures end the stream with an error event.
-func (ex *exec) finishStream(ctx context.Context, cancel context.CancelCauseFunc, ttft *time.Timer, resp *provider.Response) (bool, *provider.Error) {
-	var first *sse.Event
-	for first == nil {
-		ev, err := resp.Events.Next()
-		if errors.Is(err, io.EOF) {
-			return false, &provider.Error{Class: provider.ClassUpstream5xx, Status: resp.StatusCode,
-				Message: "upstream closed the stream before sending any event"}
-		}
-		if err != nil {
-			var perr *provider.Error
-			if errors.As(err, &perr) {
-				return false, perr
-			}
-			return false, ex.transportErr(ctx, err)
-		}
-		if ev.HasData {
-			first = ev
-		}
-		// Comments (keep-alives such as ": OPENROUTER PROCESSING") before the
-		// commit point are dropped: we haven't chosen this upstream yet.
-	}
-	if perr := ex.op.firstError(first); perr != nil {
-		return false, perr
-	}
-
-	// Commit.
-	ttft.Stop()
+// writeStream commits the stream at its first event; after it, failures
+// end the stream with an error event.
+func (ex *exec) writeStream(f *fetched) {
+	f.ttft.Stop()
 	ex.rec.TTFT = time.Since(ex.start)
-	ex.firstByte = time.Since(ex.aStart)
 	idleD := ex.route.Model.Timeouts.Idle.D()
-	idle := time.AfterFunc(idleD, func() { cancel(errIdle) })
+	idle := time.AfterFunc(idleD, func() { f.cancel(errIdle) })
 	defer idle.Stop()
 
 	h := ex.w.Header()
@@ -186,16 +258,16 @@ func (ex *exec) finishStream(ctx context.Context, cancel context.CancelCauseFunc
 	ex.rec.HTTPStatus = http.StatusOK
 	sw := sse.NewWriter(ex.w)
 
-	ev := first
+	ev := f.first
 	for {
 		if stop := ex.op.forward(ex, sw, ev); stop {
-			return true, nil
+			return
 		}
 		var err error
-		ev, err = resp.Events.Next()
+		ev, err = f.resp.Events.Next()
 		if err != nil {
-			ex.endStream(ctx, sw, err)
-			return true, nil
+			ex.endStream(f.ctx, sw, err)
+			return
 		}
 		idle.Reset(idleD)
 	}
@@ -256,6 +328,8 @@ func (ex *exec) transportErr(ctx context.Context, err error) *provider.Error {
 		return &provider.Error{Class: provider.ClassCancelled, Message: "client closed the connection"}
 	}
 	switch cause := context.Cause(ctx); {
+	case errors.Is(cause, errHedgeLost):
+		return &provider.Error{Class: provider.ClassHedgeLost, Message: cause.Error()}
 	case errors.Is(cause, errTTFT), errors.Is(cause, errIdle):
 		return &provider.Error{Class: provider.ClassTimeout, Message: cause.Error()}
 	case errors.Is(cause, context.DeadlineExceeded):

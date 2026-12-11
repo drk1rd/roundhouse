@@ -68,18 +68,18 @@
     <div class="card-head"><div><h2>Model circuits</h2> <span class="card-sub">A failing model is skipped until a probe succeeds.</span></div></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Provider</th><th>Model</th><th>Circuit</th><th class="r">Recent OK</th><th class="r">Recent failures</th><th class="r">Latency</th><th class="r">First token</th><th>Last error</th></tr></thead>
+        <thead><tr><th>Provider</th><th>Model</th><th>Circuit</th><th class="r">Recent OK</th><th class="r">Recent failures</th><th class="r" title="Recent share of failed calls, weighted toward the latest">Error rate</th><th class="r">Latency</th><th class="r">First token</th><th>Last error</th></tr></thead>
         <tbody>
           {#each data.targets as t}
             <tr>
               <td><strong>{t.provider}</strong></td><td>{t.model}</td>
               <td><span class="row"><Status state={t.state} />{#if t.open_until}<span class="faint small">probe {until(t.open_until)}</span>{/if}</span></td>
-              <td class="r">{num(t.recent_ok)}</td><td class="r">{num(t.recent_failures)}</td>
+              <td class="r">{num(t.recent_ok)}</td><td class="r">{num(t.recent_failures)}</td><td class="r">{t.error_rate ? (t.error_rate * 100).toFixed(t.error_rate < 0.1 ? 1 : 0) + '%' : '0%'}</td>
               <td class="r">{ms(t.latency_ms)}</td><td class="r">{ms(t.ttft_ms)}</td>
               <td class="faint small err wrap">{t.last_error || ''}</td>
             </tr>
           {:else}
-            <tr><td colspan="8" class="empty">No traffic since this instance started.</td></tr>
+            <tr><td colspan="9" class="empty">No traffic since this instance started.</td></tr>
           {/each}
         </tbody>
       </table>

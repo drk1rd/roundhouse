@@ -121,6 +121,9 @@ alerts:
 # ---------------------------------------------------------------------------
 reliability:
   retry_backoff: 200ms           # wait (jittered 0.5x-1.5x) before retrying a 5xx
+  retry_budget:                  # per model: extra calls (retries, failovers, hedges)
+    ratio: 1.0                   # ...at most this times the requests of the last 10s
+    min_per_second: 10           # ...and always at least this many a second (ratio 0 = off)
   key_cooldown:
     rate_limit_base: 1s          # a 429 without Retry-After rests the key 1s, 2s, 4s...
     rate_limit_max: 2m           # ...up to this (also caps Retry-After)
@@ -214,6 +217,7 @@ providers:
 #   weighted        random, in proportion to each target's weight
 #   lowest_latency  fastest first (time to first token for streams)
 #   lowest_cost     cheapest first for this request (needs prices)
+#   adaptive        best expected result: latency, penalised by recent errors
 # A target fails over to the next when it times out, returns 5xx (after one
 # retry), or the prompt is too long for it. Client mistakes (other 4xx) are
 # returned straight away.
@@ -232,6 +236,8 @@ models:
       ttft: 30s                  # streams: wait this long for the first token
       idle: 60s                  # streams: max gap between tokens
       total: 10m                 # whole request, all attempts
+    # hedge: { after: auto }     # slow first target? also call the next, first answer wins
+    # fail_over_on: [ empty_reply, invalid_json ]   # unusable 2xx replies fail over too
 
   # Exact-match response cache: identical non-streaming requests within the
   # TTL are answered without calling a provider (no tokens, no cost).

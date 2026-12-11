@@ -219,6 +219,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 			Limits: limiter, Budgets: budgets, Cache: respCache, Guard: guard, OnGuardrail: m.Guardrail,
 			Payloads:     payloadPolicy(cfg),
 			MaxBodyBytes: cfg.Server.MaxBodyBytes, RetryBackoff: rel.RetryBackoff.D(),
+			Retries: retryBudget(rel.RetryBudget),
 		},
 	}
 	s.api.Router = s.router
@@ -587,4 +588,17 @@ func newNotifier(cfg *config.Config, log *slog.Logger) *alerts.Notifier {
 		hooks = append(hooks, w)
 	}
 	return alerts.New(hooks, cfg.Alerts.Cooldown.D(), log)
+}
+
+// retryBudget builds the proxy's retry budget from config (defaults applied
+// by config.Load; a nil field means the default).
+func retryBudget(c config.RetryBudget) *proxy.RetryBudget {
+	b := &proxy.RetryBudget{Ratio: config.DefaultRetryBudgetRatio, MinPerSecond: config.DefaultRetryBudgetMin}
+	if c.Ratio != nil {
+		b.Ratio = *c.Ratio
+	}
+	if c.MinPerSecond != nil {
+		b.MinPerSecond = *c.MinPerSecond
+	}
+	return b
 }

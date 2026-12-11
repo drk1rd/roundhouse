@@ -56,6 +56,7 @@ type Handler struct {
 	Guard        *guardrails.Set // nil or empty: no guardrails
 	OnGuardrail  func(rule, action string)
 	Payloads     *PayloadPolicy // nil: request and response bodies are not stored
+	Retries      *RetryBudget   // nil: no retry budget
 }
 
 // ChatCompletions handles POST /v1/chat/completions.

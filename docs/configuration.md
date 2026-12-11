@@ -100,13 +100,15 @@ models:
     retry: { max_attempts: 4 }
     timeouts: { ttft: 30s, idle: 60s, total: 10m }
     cache: { ttl: 1h, scope: key }
+    hedge: { after: auto }
+    fail_over_on: [ empty_reply, invalid_json ]
   "openrouter/*":
     targets: [ { provider: openrouter, model: "$1" } ]
 ```
 
 | Field | Default | |
 |---|---|---|
-| `strategy` | `fallback` | `fallback` (as written), `weighted`, `lowest_latency` or `lowest_cost`. See [architecture](architecture.md#strategies). |
+| `strategy` | `fallback` | `fallback` (as written), `weighted`, `lowest_latency`, `lowest_cost` or `adaptive`. See [architecture](architecture.md#strategies). |
 | `targets[].provider`, `targets[].model` | | Where to send the request. In a wildcard alias, `$1` is the part matched by `*`. |
 | `targets[].weight` | 1 | For `weighted`. `0` means only as a fallback. |
 | `targets[].context_window` | from the price catalogue | In tokens. Prompts that clearly will not fit skip the target. |
@@ -116,6 +118,8 @@ models:
 | `timeouts.total` | `10m` | The whole request, every attempt included. |
 | `cache.ttl` | off | Exact-match cache for non-streaming requests. |
 | `cache.scope` | `key` | `key` keeps each application's answers to itself; `global` shares them. |
+| `hedge.after` | off | A duration such as `2s`, or `auto` (1.5 times the first target's usual latency, between 200ms and 10s). If the first target has not answered by then, the next target is called too and the first answer wins. See [hedged requests](architecture.md#hedged-requests). |
+| `fail_over_on` | none | Successful replies that still move on to the next target: `empty_reply` (no text and no tool call) and `invalid_json` (the request set `response_format` to JSON and the reply is not JSON). Non-streaming requests only. |
 
 Aliases are matched exactly first, then by wildcard.
 
@@ -222,6 +226,7 @@ payloads:
 ```yaml
 reliability:
   retry_backoff: 200ms
+  retry_budget: { ratio: 1.0, min_per_second: 10 }
   key_cooldown: { rate_limit_base: 1s, rate_limit_max: 2m, auth_failure: 10m, payment: 10m }
   circuit_breaker:
     enabled: true
@@ -234,6 +239,13 @@ reliability:
 
 The values shown are the defaults. What each one does is described under
 [failover](architecture.md#failover).
+
+`retry_budget` caps the extra upstream calls (retries, failovers and hedges)
+made for each model name: over the last ten seconds, at most `ratio` times
+the number of requests, and always at least `min_per_second` a second. When
+the budget is spent, requests make one call and return its error instead of
+walking every target, so an outage does not multiply the load on providers
+that are already struggling. `ratio: 0` turns it off.
 
 ## database and usage
 

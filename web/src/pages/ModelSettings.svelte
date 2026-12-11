@@ -18,6 +18,7 @@
     weighted: 'Split traffic by weight, falling back to the others',
     lowest_latency: 'Fastest target first, by measured latency',
     lowest_cost: 'Cheapest target first, by token prices',
+    adaptive: 'Best expected result first: latency and recent errors',
   }
 
   async function load() {
@@ -52,7 +53,7 @@
   function startCreate() {
     formError = ''
     form = { create: true, alias: '', strategy: 'fallback', targets: [{ provider: providers[0]?.name || '', model: '', weight: 1, context_window: '' }],
-      max_attempts: '', ttft: '', idle: '', total: '', cache_ttl: '', cache_scope: 'key' }
+      max_attempts: '', ttft: '', idle: '', total: '', cache_ttl: '', cache_scope: 'key', hedge_after: '', empty_reply: false, invalid_json: false }
     discover(form.targets[0].provider)
   }
   function startEdit(m) {
@@ -61,7 +62,8 @@
       create: false, alias: m.alias, strategy: m.strategy || 'fallback',
       targets: m.targets.map((t) => ({ provider: t.provider, model: t.model, weight: t.weight ?? 1, context_window: t.context_window || '' })),
       max_attempts: m.max_attempts || '', ttft: m.ttft || '', idle: m.idle || '', total: m.total || '',
-      cache_ttl: m.cache_ttl || '', cache_scope: m.cache_scope || 'key',
+      cache_ttl: m.cache_ttl || '', cache_scope: m.cache_scope || 'key', hedge_after: m.hedge_after || '',
+      empty_reply: (m.fail_over_on || []).includes('empty_reply'), invalid_json: (m.fail_over_on || []).includes('invalid_json'),
     }
     for (const t of form.targets) discover(t.provider)
   }
@@ -81,6 +83,9 @@
       b.cache_ttl = f.cache_ttl.trim()
       b.cache_scope = f.cache_scope
     }
+    if (f.hedge_after.trim()) b.hedge_after = f.hedge_after.trim()
+    const fo = [f.empty_reply && 'empty_reply', f.invalid_json && 'invalid_json'].filter(Boolean)
+    if (fo.length) b.fail_over_on = fo
     return b
   }
 
@@ -203,7 +208,7 @@
       </div>
 
       <details>
-        <summary>Timeouts, retries and caching</summary>
+        <summary>Timeouts, retries, hedging and caching</summary>
         <div class="two">
           <label class="field">Attempts per request <span class="hint">Default 4</span><input class="input" type="number" min="1" max="20" bind:value={form.max_attempts} /></label>
           <label class="field">Whole request timeout <span class="hint">Default 10m</span><input class="input" bind:value={form.total} placeholder="10m" /></label>
@@ -213,6 +218,11 @@
           <label class="field">Share cached answers
             <select class="input" bind:value={form.cache_scope}><option value="key">Within each application</option><option value="global">Across applications</option></select>
           </label>
+          <label class="field">Hedge after <span class="hint">If the first target is this slow, also call the next; the first answer wins. A duration or auto. Empty: off</span><input class="input" bind:value={form.hedge_after} placeholder="auto" /></label>
+          <div class="field"><span>Fail over on <span class="hint">Successful replies that still try the next target. Non-streaming only</span></span>
+            <label class="check"><input type="checkbox" bind:checked={form.empty_reply} /> Empty reply</label>
+            <label class="check"><input type="checkbox" bind:checked={form.invalid_json} /> Not the JSON that was asked for</label>
+          </div>
         </div>
       </details>
 
@@ -237,6 +247,7 @@
   .tbtns { display: flex; gap: 2px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
   details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); }
+  .check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
   .panel.wide { width: min(640px, 100vw); }
   .notice { display: flex; gap: 8px; align-items: center; padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--border-strong); border-left: 3px solid var(--status-warning, #d29922); border-radius: var(--radius); background: var(--surface-1); font-size: 13px; color: var(--text-secondary); }
 </style>
