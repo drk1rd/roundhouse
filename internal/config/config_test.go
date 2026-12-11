@@ -195,3 +195,21 @@ func TestBedrockProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestPayloadsConfig(t *testing.T) {
+	vars := env(map[string]string{"OR_KEY_1": "a", "OR_KEY_2": "b"})
+	if _, err := Parse([]byte(base+"payloads: { enabled: true }\n"), vars); err == nil || !strings.Contains(err.Error(), "needs database.url") {
+		t.Fatalf("payloads without a database: %v", err)
+	}
+	c, err := Parse([]byte(base+"database: { url: \"postgres://x\" }\npayloads: { enabled: true }\n"), vars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Payloads.MaxBytes != 256<<10 || c.Payloads.Retention.D() != 30*24*time.Hour {
+		t.Errorf("defaults: %+v", c.Payloads)
+	}
+	c, err = Parse([]byte(base+"database: { url: \"postgres://x\" }\npayloads: { enabled: true, retention: 0s }\n"), vars)
+	if err != nil || c.Payloads.Retention.D() != 0 {
+		t.Errorf("explicit 0 must keep forever: %v %v", err, c.Payloads.Retention)
+	}
+}

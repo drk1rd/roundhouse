@@ -25,8 +25,9 @@ import (
 
 // Handler serves the usage endpoints.
 type Handler struct {
-	DB  *pgxpool.Pool
-	Log *slog.Logger
+	DB              *pgxpool.Pool
+	Log             *slog.Logger
+	PayloadsEnabled bool // payload logging is on (bodies may be stored)
 }
 
 // Register adds the routes. Every route must already be behind admin auth.
@@ -35,6 +36,7 @@ func (h *Handler) Register(mux *http.ServeMux, wrap func(http.Handler) http.Hand
 	mux.Handle("GET /admin/api/usage/tags", wrap(http.HandlerFunc(h.usageTags)))
 	mux.Handle("GET /admin/api/requests", wrap(http.HandlerFunc(h.requests)))
 	mux.Handle("GET /admin/api/requests/{id}", wrap(http.HandlerFunc(h.request)))
+	mux.Handle("GET /admin/api/requests/{id}/payload", wrap(http.HandlerFunc(h.payload)))
 }
 
 // groupColumns are the only identifiers ever placed in SQL from user input.
@@ -391,3 +393,39 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func round1(v float64) float64 { return float64(int64(v*10+0.5)) / 10 }
+
+// Payload is a stored request and response body.
+type Payload struct {
+	RequestID         string    `json:"request_id"`
+	CreatedAt         time.Time `json:"created_at"`
+	Request           *string   `json:"request"`
+	Response          *string   `json:"response"`
+	RequestTruncated  bool      `json:"request_truncated"`
+	ResponseTruncated bool      `json:"response_truncated"`
+}
+
+// payload serves GET /admin/api/requests/{id}/payload.
+func (h *Handler) payload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if len(id) != 36 {
+		apierr.Write(w, apierr.New(http.StatusNotFound, apierr.TypeNotFound, "not_found", "No such request."))
+		return
+	}
+	var p Payload
+	err := h.DB.QueryRow(r.Context(), `SELECT request_id::text, created_at, request, response, request_truncated, response_truncated
+		FROM request_payloads WHERE request_id = $1::uuid`, id).
+		Scan(&p.RequestID, &p.CreatedAt, &p.Request, &p.Response, &p.RequestTruncated, &p.ResponseTruncated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		code, msg := "payload_not_stored", "No request or response body was stored for this request."
+		if !h.PayloadsEnabled {
+			code, msg = "payload_logging_off", "Payload logging is off. Set payloads.enabled to store request and response bodies."
+		}
+		apierr.Write(w, apierr.New(http.StatusNotFound, apierr.TypeNotFound, code, msg))
+		return
+	}
+	if err != nil {
+		h.dbError(w, err)
+		return
+	}
+	writeJSON(w, p)
+}

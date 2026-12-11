@@ -36,6 +36,17 @@ type Config struct {
 	Redis       Redis               `yaml:"redis"`
 	Guardrails  []Guardrail         `yaml:"guardrails"`
 	ClickHouse  ClickHouse          `yaml:"clickhouse"`
+	Payloads    Payloads            `yaml:"payloads"`
+}
+
+// Payloads controls storing request and response bodies (prompts and
+// completions) in the database, for review in the console. Off by default.
+type Payloads struct {
+	Enabled   bool      `yaml:"enabled"`
+	MaxBytes  int64     `yaml:"max_bytes"` // per request and per response; default 256 KiB
+	Retention *Duration `yaml:"retention"` // default 30d; 0 keeps them
+	Models    []string  `yaml:"models"`    // model alias globs; empty = all
+	Keys      []string  `yaml:"keys"`      // virtual key name globs; empty = all
 }
 
 // ClickHouse, if set, also sends every request record to ClickHouse for
@@ -420,6 +431,13 @@ func (c *Config) applyDefaults() {
 		u.LogRequests = &t
 	}
 	setDur(&c.Pricing.SyncInterval, 6*time.Hour)
+	if c.Payloads.MaxBytes == 0 {
+		c.Payloads.MaxBytes = 256 << 10
+	}
+	if c.Payloads.Retention == nil {
+		d := Duration(30 * 24 * time.Hour)
+		c.Payloads.Retention = &d
+	}
 	if c.ClickHouse.Database == "" {
 		c.ClickHouse.Database = "default"
 	}
@@ -599,6 +617,12 @@ func (c *Config) Validate() error {
 	}
 	if r := c.Tracing.SampleRatio; r < 0 || r > 1 {
 		add("tracing.sample_ratio: must be between 0 and 1")
+	}
+	if c.Payloads.Enabled && c.Database.URL.Reveal() == "" {
+		add("payloads.enabled: needs database.url (bodies are stored in Postgres)")
+	}
+	if c.Payloads.MaxBytes < 0 {
+		add("payloads.max_bytes: must be positive")
 	}
 	gnames := map[string]bool{}
 	for i, g := range c.Guardrails {

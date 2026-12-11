@@ -69,6 +69,19 @@ type Record struct {
 	ClientIP  string
 	UserAgent string
 	CacheHit  bool // served from the response cache, no upstream call
+
+	// Payload holds the request and response bodies when payload logging
+	// applies to this request; nil otherwise.
+	Payload *Payload `json:",omitempty"`
+}
+
+// Payload is a stored request and response. Bodies are cut at the
+// configured size; streams are stored as the SSE text sent to the client.
+type Payload struct {
+	Request           []byte
+	Response          []byte
+	RequestTruncated  bool
+	ResponseTruncated bool
 }
 
 // FellBack reports whether the request needed anything other than its

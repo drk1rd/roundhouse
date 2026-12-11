@@ -236,6 +236,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		api: &proxy.Handler{
 			Router: rt, Health: reg, Prices: prices, Sink: sinks, Log: log,
 			Limits: limiter, Budgets: budgets, Cache: respCache, Guard: guard, OnGuardrail: m.Guardrail,
+			Payloads:     payloadPolicy(cfg),
 			MaxBodyBytes: cfg.Server.MaxBodyBytes, RetryBackoff: rel.RetryBackoff.D(),
 		},
 	}, nil
@@ -303,9 +304,23 @@ func (s *Server) Start(ctx context.Context) {
 				if err := store.Maintain(ctx, s.db, time.Now(), s.cfg.Usage.Retention.D(), s.log); err != nil && ctx.Err() == nil {
 					s.log.Error("partition maintenance failed", "err", err)
 				}
+				if n, err := store.PrunePayloads(ctx, s.db, time.Now(), s.cfg.Payloads.Retention.D()); err != nil && ctx.Err() == nil {
+					s.log.Error("payload pruning failed", "err", err)
+				} else if n > 0 {
+					s.log.Info("deleted old stored payloads", "rows", n)
+				}
 			}
 		}()
 	}
+}
+
+// payloadPolicy returns nil unless payload logging is on.
+func payloadPolicy(cfg *config.Config) *proxy.PayloadPolicy {
+	p := cfg.Payloads
+	if !p.Enabled {
+		return nil
+	}
+	return &proxy.PayloadPolicy{MaxBytes: int(p.MaxBytes), Models: p.Models, Keys: p.Keys}
 }
 
 // Prices exposes the catalogue (for tests and the admin API).
@@ -326,7 +341,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/admin/api/providers", s.admin(method(http.MethodGet, s.providersStatus)))
 		(&admin.Keys{Store: s.keys, DB: s.dbKeys, Budgets: s.budgets, Log: s.log}).Register(mux, s.admin)
 		if s.db != nil {
-			(&admin.Handler{DB: s.db, Log: s.log}).Register(mux, s.admin)
+			(&admin.Handler{DB: s.db, Log: s.log, PayloadsEnabled: s.cfg.Payloads.Enabled}).Register(mux, s.admin)
 		} else {
 			mux.Handle("/admin/api/usage", s.admin(http.HandlerFunc(noDB)))
 			mux.Handle("/admin/api/usage/", s.admin(http.HandlerFunc(noDB)))

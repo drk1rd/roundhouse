@@ -38,6 +38,17 @@ usage:
   # batch_size: 1000
   # flush_interval: 500ms
 
+# Payload logging (optional, off by default): also store each request's
+# prompt and response, viewable by admins in the console's request log.
+# Needs the database. Stored text can be sensitive; scope it with models
+# and keys, and keep retention short.
+# payloads:
+#   enabled: true
+#   max_bytes: 262144            # per request and per response; longer bodies are cut
+#   retention: 30d               # 0 keeps them
+#   # models: [ "smart" ]
+#   # keys: [ "support-*" ]
+
 pricing:
   sync_interval: 6h              # refresh prices and context windows from OpenRouter
 

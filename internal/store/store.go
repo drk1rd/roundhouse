@@ -150,6 +150,16 @@ func Maintain(ctx context.Context, db *pgxpool.Pool, now time.Time, retention ti
 	return err
 }
 
+// PrunePayloads deletes stored request and response bodies older than
+// retention (0 keeps them).
+func PrunePayloads(ctx context.Context, db *pgxpool.Pool, now time.Time, retention time.Duration) (int64, error) {
+	if retention <= 0 {
+		return 0, nil
+	}
+	tag, err := db.Exec(ctx, "DELETE FROM request_payloads WHERE created_at < $1", now.Add(-retention))
+	return tag.RowsAffected(), err
+}
+
 func partitionName(month time.Time) string {
 	return fmt.Sprintf("requests_y%04dm%02d", month.Year(), int(month.Month()))
 }

@@ -55,6 +55,7 @@ type Handler struct {
 	Cache        cache.Store     // nil: caching off everywhere
 	Guard        *guardrails.Set // nil or empty: no guardrails
 	OnGuardrail  func(rule, action string)
+	Payloads     *PayloadPolicy // nil: request and response bodies are not stored
 }
 
 // ChatCompletions handles POST /v1/chat/completions.
@@ -123,6 +124,15 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 	}
 	defer func() { endRequestSpan(span, rec) }() // every path below, refusals and cache hits included
 
+	// Payload logging: keep a copy of what the client receives. The request
+	// body is attached after guardrails, so redacted text is what is stored
+	// and a blocked request's text is not stored at all.
+	storePayload := h.Payloads.applies(info.Key.Name, route.Alias)
+	if storePayload {
+		w = &captureWriter{ResponseWriter: w, max: h.Payloads.MaxBytes}
+		rec.Payload = &usage.Payload{}
+	}
+
 	// Guardrails run before limits and budgets: a blocked request costs nothing.
 	if !h.Guard.Empty() {
 		res, err := h.Guard.Apply(info.Key.Name, route.Alias, body)
@@ -139,6 +149,9 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 				h.guardrailHit(strings.SplitN(k, "/", 2)[0], "redact", n)
 			}
 		}
+	}
+	if storePayload {
+		rec.Payload.Request, rec.Payload.RequestTruncated = capped(body, h.Payloads.MaxBytes)
 	}
 	ex := &exec{
 		h: h, op: o, w: w, r: r, route: route, body: body, rec: rec, start: start, ov: ov,
@@ -201,7 +214,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 			rec.CostUSD, rec.CostSource = c, "catalog"
 		}
 	}
-	h.Sink.Record(rec)
+	h.record(w, rec)
 }
 
 func (h *Handler) guardrailHit(rule, action string, n int) {
@@ -219,7 +232,7 @@ func (h *Handler) refuse(w http.ResponseWriter, o op, rec *usage.Record, e *apie
 	rec.Status, rec.HTTPStatus = usage.StatusError, e.Status
 	rec.ErrorClass, rec.ErrorMessage = class, e.Message
 	rec.Latency = time.Since(rec.CreatedAt)
-	h.Sink.Record(rec)
+	h.record(w, rec)
 }
 
 // setRateHeaders sets OpenAI-style x-ratelimit-* headers for limits in use.

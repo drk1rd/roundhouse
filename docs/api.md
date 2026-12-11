@@ -118,6 +118,19 @@ curl -H "Authorization: Bearer $ADMIN" "https://llm.example.com/admin/api/usage?
 `GET /admin/api/requests/{id}` returns one request with its full attempt
 chain, skipped targets included.
 
+### Stored payloads
+
+`GET /admin/api/requests/{id}/payload` returns the stored request and
+response bodies when [payload logging](configuration.md#payloads) is on:
+
+```json
+{"request_id": "...", "created_at": "...", "request": "{...}", "response": "{...}",
+ "request_truncated": false, "response_truncated": false}
+```
+
+It answers 404 with code `payload_logging_off` when the feature is off, and
+`payload_not_stored` when this request was not covered.
+
 ### Providers
 
 `GET /admin/api/providers` returns each provider key's state (healthy,

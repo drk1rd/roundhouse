@@ -36,7 +36,8 @@ every application used and spent.
   spend limits. Rotate and revoke without restarts.
 - **Usage and cost history.** Every request is stored in Postgres with its
   tokens, cost, latency and full attempt chain, with hourly rollups by
-  application, model, provider and tag. Optional export to ClickHouse.
+  application, model, provider and tag. Optionally store each prompt and
+  response for review by administrators. Optional export to ClickHouse.
 - **Guardrails.** Block or redact emails, card numbers, cloud keys and your
   own patterns before a request leaves your network.
 - **Built for operations.** A web console, Prometheus metrics,

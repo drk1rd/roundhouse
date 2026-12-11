@@ -67,7 +67,7 @@ func (h *Handler) serveCached(w http.ResponseWriter, rec *usage.Record, e *cache
 	rec.Status, rec.HTTPStatus, rec.CacheHit = usage.StatusOK, http.StatusOK, true
 	rec.Provider, rec.UpstreamModel = "cache", e.UpstreamModel
 	rec.Latency = time.Since(rec.CreatedAt)
-	h.Sink.Record(rec)
+	h.record(w, rec)
 }
 
 // cacheStore keeps a successful answer.

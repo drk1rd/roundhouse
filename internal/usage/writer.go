@@ -260,9 +260,43 @@ func (w *Writer) write(ctx context.Context, batch []*Record) error {
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"rh_batch"}, columns, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, insertSQL)
-		return err
+		if _, err := tx.Exec(ctx, insertSQL); err != nil {
+			return err
+		}
+		return writePayloads(ctx, tx, batch)
 	})
+}
+
+// writePayloads stores request and response bodies for the records that
+// carry them. Replays are idempotent: an id already stored is skipped.
+func writePayloads(ctx context.Context, tx pgx.Tx, batch []*Record) error {
+	var b pgx.Batch
+	for _, r := range batch {
+		if r.Payload == nil {
+			continue
+		}
+		id, err := parseUUID(r.ID)
+		if err != nil {
+			continue
+		}
+		b.Queue(`INSERT INTO request_payloads (request_id, created_at, request, response, request_truncated, response_truncated)
+			VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+			id, r.CreatedAt, pgText(r.Payload.Request), pgText(r.Payload.Response),
+			r.Payload.RequestTruncated, r.Payload.ResponseTruncated)
+	}
+	if b.Len() == 0 {
+		return nil
+	}
+	return tx.SendBatch(ctx, &b).Close()
+}
+
+// pgText makes bytes safe for a text column: Postgres text cannot hold NUL,
+// and a body cut mid-character must still be valid UTF-8.
+func pgText(b []byte) any {
+	if b == nil {
+		return nil
+	}
+	return strings.ToValidUTF8(strings.ReplaceAll(string(b), "\x00", ""), "")
 }
 
 func toRow(r *Record) ([]any, error) {

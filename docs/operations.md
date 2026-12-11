@@ -9,7 +9,7 @@ Open the gateway's address in a browser and sign in with
 |---|---|
 | Overview | Spend, requests, error rate, fallback rate, latency and tokens against the previous period; spend and requests over time; top applications, models and providers; recent failovers |
 | Usage and cost | Totals grouped by any mix of application, model, provider, upstream model, hour or day; split by a tag; CSV export |
-| Request log | Every request with filters. Open one to see each attempt, skipped targets and why. |
+| Request log | Every request with filters. Open one to see each attempt, skipped targets and why, and, with payload logging on, the prompt and response as a conversation or raw JSON. |
 | Provider health | Each provider key's state, requests in flight and last error, and each model's circuit. Refreshed every 10 seconds. |
 | API keys | Every key with today's and this month's spend against its budgets. Create, edit, rotate and revoke. |
 

@@ -32,6 +32,8 @@ First public release.
   monthly partitions, retention and hourly rollups; spill to disk when
   Postgres is unavailable
 - Price catalogue synced from OpenRouter, with prices per provider
+- Optional payload logging: store each request's prompt and response, by
+  model and key, with a size cap and retention, viewable in the console
 - Optional export of request records to ClickHouse
 
 ### Operations

@@ -161,6 +161,37 @@ image or file data. Blocked requests are recorded with the error class
 `X-Gateway-Guardrails` response header and counted in
 `roundhouse_guardrail_actions_total`. Responses are not checked.
 
+## payloads
+
+Stores the request and response body of each request (prompts and
+completions) in Postgres, so administrators can review them in the console's
+request log or through the admin API. Off by default.
+
+```yaml
+payloads:
+  enabled: true
+  max_bytes: 262144        # per request and per response (default 256 KiB)
+  retention: 30d           # default 30d; 0 keeps them
+  models: [ "smart" ]      # alias globs; empty = all
+  keys: [ "support-*" ]    # virtual key globs; empty = all
+```
+
+| Field | |
+|---|---|
+| `enabled` | Turn storage on. Needs `database.url`. |
+| `max_bytes` | Bodies longer than this are cut, and the cut is flagged. The client always gets the full response. |
+| `retention` | Stored bodies older than this are deleted every hour. |
+| `models`, `keys` | Limit storage to some models or applications. |
+
+- The request is stored after guardrails, so redacted text is stored in its
+  redacted form, and the text of a blocked request is not stored at all.
+- Streams are stored as the SSE events sent to the client. The console
+  joins them back into the answer.
+- Bodies are written in the same batches as usage records, off the request
+  path, and survive a Postgres outage through the spill files.
+- Stored prompts can contain personal or confidential data. Anyone with the
+  admin token can read them. Limit `keys` and `retention` to what you need.
+
 ## reliability
 
 ```yaml

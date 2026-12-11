@@ -4,6 +4,7 @@
   import PageHeader from '../lib/PageHeader.svelte'
   import Status from '../lib/Status.svelte'
   import Icon from '../lib/Icon.svelte'
+  import Payload from '../lib/Payload.svelte'
 
   let { arg = '' } = $props()
   let filters = $state({ key: sessionStorage.getItem('rh.filter.key') || '', model: '', provider: '', status: '', fallback: false, tag: '' })
@@ -136,6 +137,7 @@
           {/each}
         </ol>
       </div>
+      <Payload id={selected.id} />
     </div>
   </aside>
 {/if}
