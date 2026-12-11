@@ -41,6 +41,18 @@ type Config struct {
 	// MCPServers are upstream MCP servers offered through the gateway's
 	// /mcp endpoint.
 	MCPServers map[string]MCPServer `yaml:"mcp_servers"`
+	// Batches routes the Files and Batch APIs to a provider account.
+	Batches Batches `yaml:"batches"`
+}
+
+// Batches configures /v1/files and /v1/batches.
+type Batches struct {
+	// Provider receives uploads and batches unless the request names
+	// another with X-Gateway-Provider (keys with allow_overrides only).
+	Provider string `yaml:"provider"`
+	// Discount is the price factor for batch requests. Default 0.5 (the
+	// usual 50% batch discount).
+	Discount *float64 `yaml:"discount"`
 }
 
 // MCPServer is an upstream MCP server reached over Streamable HTTP.

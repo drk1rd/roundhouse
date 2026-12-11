@@ -45,6 +45,40 @@ same requests to `/e/rhe_.../v1/...`.
 | `POST /v1/embeddings` | Sent to providers that offer embeddings. Others are skipped. |
 | `POST /v1/responses` | OpenAI Responses API, sent to providers that offer it. Others are skipped. |
 | `GET /v1/models` | The model names this key may use. |
+| `POST /v1/images/generations`, `POST /v1/images/edits` | Image generation and edits (multipart), sent to OpenAI-compatible providers, with failover. |
+| `POST /v1/audio/speech` | Text to speech; the audio is returned as the provider sent it. |
+| `POST /v1/audio/transcriptions`, `POST /v1/audio/translations` | Speech to text (multipart uploads). The `model` field is rewritten for each target, so failover works. |
+| `POST /v1/rerank` | Reranking (Cohere, Jina, vLLM and other `/rerank` APIs). |
+| `/v1/files`, `/v1/batches` | The OpenAI Files and Batch APIs. See [batches](#files-and-batches). |
+| `POST /mcp` | The [MCP gateway](mcp.md). |
+
+Images, audio and rerank are routed by model name with the same failover,
+limits, budgets and recording as chat. Tokens are taken from the usage the
+provider reports (input and output tokens for images and newer audio
+models, billed search units for Cohere rerank); set `prices` on the
+provider for endpoints the price catalogue does not cover.
+
+### Files and batches
+
+```yaml
+batches:
+  provider: openai     # the provider account that holds files and batches
+  discount: 0.5        # batch price factor (default 0.5)
+```
+
+`POST /v1/files` uploads to `batches.provider` (a key with
+`allow_overrides` may pick another with `X-Gateway-Provider`), and the
+gateway remembers which provider and key hold each file and batch, and
+which application created it. Every later call (`GET /v1/files/{id}`,
+`/content`, `DELETE`, `POST /v1/batches`, `GET /v1/batches/{id}`,
+`/cancel`) goes to the same account, and an application only ever sees its
+own files and batches; `GET /v1/files` and `GET /v1/batches` list them.
+
+When a batch completes (seen by a client reading it, or by a check every
+two minutes), Roundhouse reads its output file once and records the tokens
+per model against the application, priced at `discount` times the normal
+price. Batch spend counts toward budgets and shows in usage reports with
+endpoint `batch`. Needs `database.url`.
 
 ### Request headers
 

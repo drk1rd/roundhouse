@@ -24,6 +24,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/audit"
 	"github.com/drk1rd/roundhouse/internal/auth"
+	"github.com/drk1rd/roundhouse/internal/batches"
 	"github.com/drk1rd/roundhouse/internal/budget"
 	"github.com/drk1rd/roundhouse/internal/cache"
 	"github.com/drk1rd/roundhouse/internal/catalog"
@@ -78,6 +79,7 @@ type Server struct {
 	sso             *sso.Provider // nil: admin token only
 	audit           *audit.Log
 	orgs            *orgs.Store
+	batches         *batches.Handler // nil without a database
 }
 
 // Options are the parts built outside the server.
@@ -243,6 +245,14 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 	}
 	s.api.Orgs = s.orgs
 	s.api.Semantic = &semcache.Index{DB: opts.DB, Log: log}
+	if opts.DB != nil {
+		discount := 0.5
+		if d := cfg.Batches.Discount; d != nil {
+			discount = *d
+		}
+		s.batches = &batches.Handler{DB: opts.DB, Default: cfg.Batches.Provider, Discount: discount, Prices: prices,
+			Sink: sinks, Log: log, MaxBytes: 512 << 20, Upstream: s.batchUpstream}
+	}
 	guard.Judge = s.api.Judge
 	guard.OnError = func(rule string, err error) { log.Warn("guardrail check failed", "guardrail", rule, "err", err) }
 	guard.OnAsync = func(rule, key, model, reason string) {
@@ -283,6 +293,9 @@ func (s *Server) Start(ctx context.Context) {
 	s.audit.Start(ctx)
 	go s.orgs.Run(ctx, 30*time.Second)
 	go s.api.Semantic.Run(ctx, 15*time.Second)
+	if s.batches != nil {
+		go s.batches.Run(ctx, 2*time.Minute)
+	}
 	if s.db != nil {
 		al := s.cfg.Alerts
 		w := &forecast.Watcher{DB: s.db, Notifier: s.alerts, Log: s.log, SpikeFactor: 3, SpikeMinUSD: 1, Forecast: true,
@@ -394,6 +407,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/v1/messages", s.authed(method(http.MethodPost, s.api.Messages)))
 	mux.Handle("/v1/messages/count_tokens", s.authed(method(http.MethodPost, s.api.CountTokens)))
 	mux.Handle("/mcp", s.authed(s.mcp))
+	mux.Handle("/v1/images/generations", s.authed(method(http.MethodPost, s.api.Images)))
+	mux.Handle("/v1/images/edits", s.authed(method(http.MethodPost, s.api.ImageEdits)))
+	mux.Handle("/v1/audio/speech", s.authed(method(http.MethodPost, s.api.Speech)))
+	mux.Handle("/v1/audio/transcriptions", s.authed(method(http.MethodPost, s.api.Transcriptions)))
+	mux.Handle("/v1/audio/translations", s.authed(method(http.MethodPost, s.api.Translations)))
+	mux.Handle("/v1/rerank", s.authed(method(http.MethodPost, s.api.Rerank)))
+	if s.batches != nil {
+		s.batches.Register(mux, s.authed)
+	}
 	if s.adminEnabled() {
 		s.registerAccess(mux)
 		mux.Handle("/admin/api/providers", s.admin(method(http.MethodGet, s.providersStatus)))
@@ -704,4 +726,14 @@ func (s *Server) forecast(w http.ResponseWriter, r *http.Request) {
 		list = []forecast.Entry{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+}
+
+// batchUpstream is a provider that can hold files and batches.
+func (s *Server) batchUpstream(name string) (batches.Upstream, bool) {
+	up, ok := s.topo.Load().ups[name]
+	if !ok {
+		return nil, false
+	}
+	b, ok := up.(batches.Upstream)
+	return b, ok
 }

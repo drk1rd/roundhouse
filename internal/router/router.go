@@ -44,6 +44,12 @@ type ResponsesNative interface {
 	Responses(ctx context.Context, body []byte, stream bool, key int) (*provider.Response, error)
 }
 
+// Passthrough sends a request to another path of the provider's API
+// (images, audio, rerank) as it is.
+type Passthrough interface {
+	Pass(ctx context.Context, path, contentType string, body []byte, stream bool, key int) (*provider.Response, error)
+}
+
 // Target is a resolved (upstream, model) pair.
 type Target struct {
 	Upstream      Upstream

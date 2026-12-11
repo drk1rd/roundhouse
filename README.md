@@ -27,9 +27,11 @@ every application used and spent.
 - **Routing strategies.** Ordered fallback, weighted splits, lowest latency
   or lowest cost, per model name. Wildcards pass any model id straight
   through.
-- **One API for every provider.** OpenAI chat, embeddings and Responses, and
-  Anthropic Messages for Claude Code. Any provider can serve either format:
-  OpenAI-compatible APIs, Anthropic, Azure OpenAI and Amazon Bedrock.
+- **One API for every provider.** OpenAI chat, embeddings, Responses,
+  images, audio, rerank, files and batches, and Anthropic Messages for
+  Claude Code. Any provider can serve either format:
+  OpenAI-compatible APIs, Anthropic, Azure OpenAI, Amazon Bedrock and
+  Google Vertex AI.
 - **Everything from the console.** Add providers and keys, define model
   names and fallbacks, and create applications without a restart. Provider
   keys are stored encrypted.

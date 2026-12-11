@@ -301,6 +301,7 @@ func (s *Set) applyRegex(keyName, alias string, body []byte) (Result, error) {
 var skipField = map[string]bool{
 	"model": true, "role": true, "type": true, "id": true, "tool_call_id": true, "tool_use_id": true,
 	"name": true, "media_type": true, "data": true, "url": true, "file_data": true, "image_url": true,
+	"_multipart": true, "_content_type": true, "b64_json": true, "response_format": true, "voice": true,
 }
 
 // Summary renders redaction counts for a response header, sorted.

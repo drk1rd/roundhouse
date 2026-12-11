@@ -4,6 +4,7 @@
 package fakeupstream
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,6 +44,7 @@ type Request struct {
 
 // Server is the fake upstream.
 type Server struct {
+	extra map[string]http.HandlerFunc
 	*httptest.Server
 	mu       sync.Mutex
 	scripts  map[string][]Step
@@ -105,7 +107,27 @@ func (s *Server) Requests() []Request {
 	return append([]Request(nil), s.requests...)
 }
 
+// Handle sets a handler for requests whose path contains prefix (files,
+// batches...), instead of the model scripts.
+func (s *Server) Handle(prefix string, h http.HandlerFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.extra == nil {
+		s.extra = map[string]http.HandlerFunc{}
+	}
+	s.extra[prefix] = h
+}
+
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	for prefix, h := range s.extra {
+		if strings.Contains(r.URL.Path, prefix) {
+			s.mu.Unlock()
+			h(w, r)
+			return
+		}
+	}
+	s.mu.Unlock()
 	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, s.Models)
@@ -113,6 +135,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	body, _ := io.ReadAll(r.Body)
 	model := gjson.GetBytes(body, "model").String()
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		if err := r.ParseMultipartForm(32 << 20); err == nil {
+			model = r.FormValue("model")
+		}
+	}
 	s.mu.Lock()
 	auth := r.Header.Get("Authorization")
 	if auth == "" { // Anthropic and Azure put the key elsewhere

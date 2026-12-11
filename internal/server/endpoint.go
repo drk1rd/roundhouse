@@ -49,8 +49,13 @@ func (s *Server) privateEndpoint(mux *http.ServeMux) http.Handler {
 // isAPIPath reports whether p is one of the model endpoints (and not, say,
 // the admin API or the console).
 func isAPIPath(p string) bool {
+	if strings.HasPrefix(p, "/v1/files/") || strings.HasPrefix(p, "/v1/batches/") {
+		return true
+	}
 	switch p {
-	case "/v1/chat/completions", "/v1/models", "/v1/embeddings", "/v1/responses", "/v1/messages", "/v1/messages/count_tokens", "/mcp":
+	case "/v1/chat/completions", "/v1/models", "/v1/embeddings", "/v1/responses", "/v1/messages", "/v1/messages/count_tokens", "/mcp",
+		"/v1/images/generations", "/v1/images/edits", "/v1/audio/speech", "/v1/audio/transcriptions", "/v1/audio/translations", "/v1/rerank",
+		"/v1/files", "/v1/batches":
 		return true
 	}
 	return false

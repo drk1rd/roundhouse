@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 
 	"golang.org/x/oauth2"
@@ -138,6 +140,65 @@ func (c *Client) post(ctx context.Context, path string, body []byte, stream bool
 	return provider.FromHTTP(resp, stream), nil
 }
 
+// Pass sends a request to any path (images, audio, rerank) with its own
+// content type. It implements router.Passthrough.
+func (c *Client) Pass(ctx context.Context, path, contentType string, body []byte, stream bool, key int) (*provider.Response, error) {
+	resp, err := c.Raw(ctx, http.MethodPost, path, contentType, bytes.NewReader(body), gjson.GetBytes(body, "model").Str, key) //nolint:bodyclose // the caller closes Response.Body
+	if err != nil {
+		return nil, err
+	}
+	return provider.FromHTTP(resp, stream), nil
+}
+
+// Raw sends any method and body (files, batches). model is the Azure
+// deployment for model-scoped paths; empty otherwise.
+func (c *Client) Raw(ctx context.Context, method, path, contentType string, body io.Reader, model string, key int) (*http.Response, error) {
+	u := c.baseURL + path
+	if c.azure {
+		if model != "" {
+			u = c.baseURL + "/openai/deployments/" + url.PathEscape(model) + path
+		} else {
+			u = c.baseURL + "/openai" + path
+		}
+		sep := "?"
+		if strings.Contains(path, "?") {
+			sep = "&"
+		}
+		u += sep + "api-version=" + url.QueryEscape(c.apiVersion)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range c.headers {
+		req.Header[k] = v
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	req.Header.Set("User-Agent", "roundhouse/"+version.Version)
+	if err := c.auth(req, key); err != nil {
+		return nil, err
+	}
+	return c.http.Do(req)
+}
+
+func (c *Client) auth(req *http.Request, key int) error {
+	switch {
+	case c.tokens != nil:
+		tok, err := c.tokens[key].Token()
+		if err != nil {
+			return &provider.Error{Class: provider.ClassAuth, Message: "Google credentials: " + err.Error()}
+		}
+		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	case c.azure:
+		req.Header.Set("Api-Key", c.keys[key].Value.Reveal())
+	default:
+		req.Header.Set("Authorization", "Bearer "+c.keys[key].Value.Reveal())
+	}
+	return nil
+}
+
 // Do sends one request. The key goes in a header only, never the URL.
 func (c *Client) Do(ctx context.Context, path string, body []byte, key int) (*http.Response, error) {
 	u := c.baseURL + path
@@ -155,17 +216,8 @@ func (c *Client) Do(ctx context.Context, path string, body []byte, key int) (*ht
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "roundhouse/"+version.Version)
-	switch {
-	case c.tokens != nil:
-		tok, err := c.tokens[key].Token()
-		if err != nil {
-			return nil, &provider.Error{Class: provider.ClassAuth, Message: "Google credentials: " + err.Error()}
-		}
-		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
-	case c.azure:
-		req.Header.Set("Api-Key", c.keys[key].Value.Reveal())
-	default:
-		req.Header.Set("Authorization", "Bearer "+c.keys[key].Value.Reveal())
+	if err := c.auth(req, key); err != nil {
+		return nil, err
 	}
 	return c.http.Do(req)
 }

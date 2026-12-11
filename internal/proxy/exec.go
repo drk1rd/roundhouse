@@ -48,6 +48,7 @@ type exec struct {
 	aStart    time.Time     // start of the committed attempt
 	firstByte time.Duration // committed attempt: TTFT (stream) or full latency
 	okBody    []byte        // the successful non-stream body, for the cache
+	rawType   string        // content type of a non-JSON reply (audio)
 
 	mu sync.Mutex // guards rec.Attempts while hedged attempts run at once
 }
@@ -149,6 +150,12 @@ func (ex *exec) readJSON(f *fetched) *provider.Error {
 		return &provider.Error{Class: provider.ClassUpstream5xx, Status: f.resp.StatusCode,
 			Message: "upstream response larger than " + strconv.Itoa(maxResponseBody) + " bytes"}
 	}
+	if raw, ok := ex.op.(interface{ rawReply() bool }); ok && raw.rawReply() {
+		f.body = b
+		f.firstByte = time.Since(f.aStart)
+		ex.rawType = f.resp.Header.Get("Content-Type")
+		return nil
+	}
 	if !gjson.ValidBytes(b) {
 		return &provider.Error{Class: provider.ClassUpstream5xx, Status: f.resp.StatusCode,
 			Message: "upstream returned a non-JSON body for a non-streaming request"}
@@ -233,6 +240,10 @@ func (ex *exec) writeJSON(b []byte) {
 	ex.op.usage(b, ex.rec)
 	h := ex.w.Header()
 	h.Set("Content-Type", "application/json")
+	if ex.rawType != "" {
+		h.Set("Content-Type", ex.rawType)
+		h.Set("X-Content-Type-Options", "nosniff")
+	}
 	ex.gatewayHeaders()
 	if ex.rec.CostSource == "provider" {
 		h.Set("X-Gateway-Cost-USD", strconv.FormatFloat(ex.rec.CostUSD, 'f', -1, 64))
