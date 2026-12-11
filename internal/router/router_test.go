@@ -2,35 +2,44 @@ package router
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/drk1rd/roundhouse/internal/config"
-	"github.com/drk1rd/roundhouse/internal/provider"
+	"github.com/drk1rd/roundhouse/internal/health"
+	"github.com/drk1rd/roundhouse/internal/keys"
 )
 
 type fakeUp struct{ name string }
 
-func (f fakeUp) Name() string      { return f.name }
-func (fakeUp) NumKeys() int        { return 1 }
-func (fakeUp) KeyLabel(int) string { return "k" }
-func (fakeUp) NextKey() int        { return 0 }
+func (f fakeUp) Name() string   { return f.name }
+func (fakeUp) Keys() *keys.Pool { return nil }
 func (fakeUp) Do(context.Context, string, []byte, int) (*http.Response, error) {
 	return nil, nil
 }
 
+var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func ups() map[string]Upstream {
+	return map[string]Upstream{"a": fakeUp{"a"}, "b": fakeUp{"b"}, "c": fakeUp{"c"}}
+}
+
+func intp(i int) *int { return &i }
+
 func TestResolve(t *testing.T) {
-	ups := map[string]provider.Upstream{"or": fakeUp{"or"}, "groq": fakeUp{"groq"}}
 	r, err := New(map[string]config.Model{
-		"smart":         {Targets: []config.Target{{Provider: "or", Model: "a/b"}, {Provider: "groq", Model: "c"}}},
-		"openrouter/*":  {Targets: []config.Target{{Provider: "or", Model: "$1"}}},
-		"openrouter/x*": {Targets: []config.Target{{Provider: "groq", Model: "x-$1"}}},
-	}, ups)
+		"smart":         {Targets: []config.Target{{Provider: "a", Model: "a/b"}, {Provider: "b", Model: "c"}}},
+		"openrouter/*":  {Targets: []config.Target{{Provider: "a", Model: "$1"}}},
+		"openrouter/x*": {Targets: []config.Target{{Provider: "b", Model: "x-$1"}}},
+	}, ups())
 	if err != nil {
 		t.Fatal(err)
 	}
 	rt, ok := r.Resolve("smart")
-	if !ok || len(rt.Targets) != 2 || rt.Targets[1].Upstream.Name() != "groq" {
+	if !ok || len(rt.Targets) != 2 || rt.Targets[1].Upstream.Name() != "b" || rt.Targets[0].Weight != 1 {
 		t.Fatalf("smart: %+v", rt)
 	}
 	rt, ok = r.Resolve("openrouter/anthropic/claude")
@@ -41,6 +50,9 @@ func TestResolve(t *testing.T) {
 	if !ok || rt.Targets[0].Model != "x-yz" || rt.Alias != "openrouter/x*" {
 		t.Fatalf("longest prefix should win: %+v", rt)
 	}
+	if rt2, _ := r.Resolve("openrouter/x1"); rt2.Targets[0].Model != "x-1" || rt.Targets[0].Model != "x-yz" {
+		t.Fatal("wildcard routes must not share target slices")
+	}
 	if _, ok := r.Resolve("openrouter/"); ok {
 		t.Fatal("empty wildcard part should not match")
 	}
@@ -49,5 +61,55 @@ func TestResolve(t *testing.T) {
 	}
 	if a := r.Aliases(); len(a) != 1 || a[0] != "smart" {
 		t.Fatalf("aliases = %v", a)
+	}
+}
+
+func TestWeightedOrder(t *testing.T) {
+	r, _ := New(map[string]config.Model{"w": {Strategy: "weighted", Targets: []config.Target{
+		{Provider: "a", Model: "a", Weight: intp(3)},
+		{Provider: "b", Model: "b", Weight: intp(1)},
+		{Provider: "c", Model: "c", Weight: intp(0)},
+	}}}, ups())
+	rt, _ := r.Resolve("w")
+	first := map[string]int{}
+	for range 4000 {
+		o := rt.Order(false, nil)
+		first[o[0].Model]++
+		if o[2].Model != "c" {
+			t.Fatal("weight 0 must always be last")
+		}
+	}
+	// Expect ~3000 vs ~1000.
+	if first["a"] < 2700 || first["a"] > 3300 || first["c"] != 0 {
+		t.Fatalf("first picks = %v", first)
+	}
+}
+
+func TestLowestLatencyOrder(t *testing.T) {
+	reg := health.NewRegistry(health.DefaultBreaker, discard)
+	r, _ := New(map[string]config.Model{"l": {Strategy: "lowest_latency", Targets: []config.Target{
+		{Provider: "a", Model: "a"}, {Provider: "b", Model: "b"}, {Provider: "c", Model: "c"},
+	}}}, ups())
+	rt, _ := r.Resolve("l")
+	now := time.Now()
+	reg.Get("a", "a").Record(now, health.Success, false, true, 300*time.Millisecond, "")
+	reg.Get("b", "b").Record(now, health.Success, false, true, 100*time.Millisecond, "")
+	// c is unmeasured, so it goes first to get measured.
+	counts := map[string]int{}
+	for range 1000 {
+		o := rt.Order(true, reg)
+		counts[o[0].Model+o[1].Model+o[2].Model]++
+	}
+	if counts["cba"] < 900 {
+		t.Fatalf("orders = %v, want mostly c,b,a", counts)
+	}
+	reg.Get("c", "c").Record(now, health.Success, false, true, 200*time.Millisecond, "")
+	counts = map[string]int{}
+	for range 1000 {
+		o := rt.Order(true, reg)
+		counts[o[0].Model]++
+	}
+	if counts["b"] < 900 {
+		t.Fatalf("fastest should lead: %v", counts)
 	}
 }

@@ -3,11 +3,14 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -16,7 +19,8 @@ import (
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/config"
-	"github.com/drk1rd/roundhouse/internal/provider"
+	"github.com/drk1rd/roundhouse/internal/health"
+	"github.com/drk1rd/roundhouse/internal/keys"
 	"github.com/drk1rd/roundhouse/internal/provider/openaicompat"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
@@ -30,24 +34,49 @@ type Server struct {
 	log      *slog.Logger
 	keys     *auth.Store
 	api      *openai.Handler
+	pools    map[string]*keys.Pool
+	health   *health.Registry
 	draining atomic.Bool
 }
 
 // New builds a Server from validated config.
 func New(cfg *config.Config, log *slog.Logger, sink usage.Sink) (*Server, error) {
-	ups := map[string]provider.Upstream{}
+	rel := cfg.Reliability
+	kc := rel.KeyCooldown
+	policy := keys.Policy{
+		RateLimitBase: kc.RateLimitBase.D(), RateLimitMax: kc.RateLimitMax.D(),
+		AuthFailure: kc.AuthFailure.D(), Payment: kc.Payment.D(),
+	}
+	cb := rel.CircuitBreaker
+	reg := health.NewRegistry(health.BreakerConfig{
+		Enabled: *cb.Enabled, Window: cb.Window.D(), MinRequests: cb.MinRequests,
+		FailureRate: cb.FailureRate, OpenFor: cb.OpenFor.D(), MaxOpenFor: cb.MaxOpenFor.D(),
+	}, log)
+
+	ups := map[string]router.Upstream{}
+	pools := map[string]*keys.Pool{}
 	for name, p := range cfg.Providers {
-		ups[name] = openaicompat.New(name, p)
+		labels := make([]string, len(p.Keys))
+		for i, k := range p.Keys {
+			labels[i] = k.Label
+		}
+		pools[name] = keys.NewPool(name, labels, policy, log)
+		ups[name] = openaicompat.New(name, p, pools[name])
 	}
 	rt, err := router.New(cfg.Models, ups)
 	if err != nil {
 		return nil, err
 	}
 	return &Server{
-		cfg:  cfg,
-		log:  log,
-		keys: auth.NewStore(cfg.VirtualKeys),
-		api:  &openai.Handler{Router: rt, Sink: sink, Log: log, MaxBodyBytes: cfg.Server.MaxBodyBytes},
+		cfg:    cfg,
+		log:    log,
+		keys:   auth.NewStore(cfg.VirtualKeys),
+		pools:  pools,
+		health: reg,
+		api: &openai.Handler{
+			Router: rt, Health: reg, Sink: sink, Log: log,
+			MaxBodyBytes: cfg.Server.MaxBodyBytes, RetryBackoff: rel.RetryBackoff.D(),
+		},
 	}, nil
 }
 
@@ -58,6 +87,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/readyz", s.readyz)
 	mux.Handle("/v1/chat/completions", s.authed(method(http.MethodPost, s.api.ChatCompletions)))
 	mux.Handle("/v1/models", s.authed(method(http.MethodGet, s.api.Models)))
+	if !s.cfg.Server.AdminToken.Empty() {
+		mux.Handle("/admin/api/providers", s.admin(method(http.MethodGet, s.providersStatus)))
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, apierr.New(http.StatusNotFound, apierr.TypeNotFound, "unknown_url",
 			"Unknown request URL: "+r.Method+" "+r.URL.Path+"."))
@@ -127,6 +159,42 @@ func (s *Server) authed(next http.Handler) http.Handler {
 		info.Tags = mergeTags(key.Tags, r.Header.Get("X-Gateway-Tags"))
 		next.ServeHTTP(w, r)
 	})
+}
+
+// admin requires the admin token as a Bearer token.
+func (s *Server) admin(next http.Handler) http.Handler {
+	want := sha256.Sum256([]byte(s.cfg.Server.AdminToken.Reveal()))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scheme, tok, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		got := sha256.Sum256([]byte(tok))
+		if !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+			apierr.Write(w, apierr.Unauthorized("Invalid admin token."))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// providersStatus shows every provider key's state and every target's
+// circuit, so operators can see why traffic is going where it is.
+func (s *Server) providersStatus(w http.ResponseWriter, _ *http.Request) {
+	type prov struct {
+		Name string           `json:"name"`
+		Keys []keys.KeyStatus `json:"keys"`
+	}
+	out := struct {
+		Providers []prov                `json:"providers"`
+		Targets   []health.TargetStatus `json:"targets"`
+	}{Targets: s.health.Status(time.Now())}
+	names := make([]string, 0, len(s.pools))
+	for n := range s.pools {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		out.Providers = append(out.Providers, prov{Name: n, Keys: s.pools[n].Status()})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) recoverer(next http.Handler) http.Handler {

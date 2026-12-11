@@ -1,11 +1,9 @@
-// Package provider defines upstream providers and how their failures are
-// classified. The router decides what to do about a failure from its Class
+// Package provider classifies upstream failures. The router decides what to do about a failure from its Class
 // alone, so every adapter must map its errors onto these classes.
 package provider
 
 import (
 	"bytes"
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,19 +11,6 @@ import (
 
 	"github.com/tidwall/gjson"
 )
-
-// Upstream is one configured provider account with a pool of keys.
-type Upstream interface {
-	Name() string
-	// NumKeys is the size of the key pool.
-	NumKeys() int
-	// KeyLabel names key i for logs and usage records. Never the secret.
-	KeyLabel(i int) string
-	// NextKey returns the index to try first; callers walk forward from it.
-	NextKey() int
-	// Do POSTs body to path (e.g. "/chat/completions") using key i.
-	Do(ctx context.Context, path string, body []byte, key int) (*http.Response, error)
-}
 
 // Class is what kind of failure happened.
 type Class string

@@ -3,18 +3,33 @@
 package router
 
 import (
+	"context"
 	"fmt"
+	"math"
+	"math/rand/v2"
+	"net/http"
 	"sort"
 	"strings"
 
 	"github.com/drk1rd/roundhouse/internal/config"
-	"github.com/drk1rd/roundhouse/internal/provider"
+	"github.com/drk1rd/roundhouse/internal/health"
+	"github.com/drk1rd/roundhouse/internal/keys"
 )
+
+// Upstream is one configured provider account with a pool of keys.
+type Upstream interface {
+	Name() string
+	Keys() *keys.Pool
+	// Do POSTs body to path (e.g. "/chat/completions") using key i.
+	Do(ctx context.Context, path string, body []byte, key int) (*http.Response, error)
+}
 
 // Target is a resolved (upstream, model) pair.
 type Target struct {
-	Upstream provider.Upstream
-	Model    string
+	Upstream      Upstream
+	Model         string
+	Weight        int // weighted strategy; 0 = fallback only
+	ContextWindow int // tokens; 0 = unknown
 }
 
 // Route is what a requested model resolves to.
@@ -27,7 +42,6 @@ type Route struct {
 type wildcard struct {
 	prefix string
 	route  *Route
-	tmpl   []config.Target
 }
 
 // Router resolves model names. It is read-only after New and safe for
@@ -35,37 +49,29 @@ type wildcard struct {
 type Router struct {
 	exact     map[string]*Route
 	wildcards []wildcard // longest prefix first
-	upstreams map[string]provider.Upstream
 }
 
 // New builds a Router from validated config and the constructed upstreams.
-func New(models map[string]config.Model, upstreams map[string]provider.Upstream) (*Router, error) {
-	r := &Router{exact: map[string]*Route{}, upstreams: upstreams}
+func New(models map[string]config.Model, upstreams map[string]Upstream) (*Router, error) {
+	r := &Router{exact: map[string]*Route{}}
 	for alias, m := range models {
-		if prefix, ok := strings.CutSuffix(alias, "*"); ok {
-			r.wildcards = append(r.wildcards, wildcard{
-				prefix: prefix,
-				route:  &Route{Alias: alias, Model: m},
-				tmpl:   m.Targets,
-			})
-			continue
-		}
 		route := &Route{Alias: alias, Model: m}
 		for _, t := range m.Targets {
 			up, ok := upstreams[t.Provider]
 			if !ok {
 				return nil, fmt.Errorf("router: unknown provider %q", t.Provider)
 			}
-			route.Targets = append(route.Targets, Target{Upstream: up, Model: t.Model})
+			w := 1
+			if t.Weight != nil {
+				w = *t.Weight
+			}
+			route.Targets = append(route.Targets, Target{Upstream: up, Model: t.Model, Weight: w, ContextWindow: t.ContextWindow})
+		}
+		if prefix, ok := strings.CutSuffix(alias, "*"); ok {
+			r.wildcards = append(r.wildcards, wildcard{prefix: prefix, route: route})
+			continue
 		}
 		r.exact[alias] = route
-	}
-	for _, w := range r.wildcards {
-		for _, t := range w.tmpl {
-			if _, ok := upstreams[t.Provider]; !ok {
-				return nil, fmt.Errorf("router: unknown provider %q", t.Provider)
-			}
-		}
 	}
 	sort.Slice(r.wildcards, func(i, j int) bool {
 		return len(r.wildcards[i].prefix) > len(r.wildcards[j].prefix)
@@ -84,12 +90,10 @@ func (r *Router) Resolve(model string) (*Route, bool) {
 		if !ok || rest == "" {
 			continue
 		}
-		rt := &Route{Alias: w.route.Alias, Model: w.route.Model}
-		for _, t := range w.tmpl {
-			rt.Targets = append(rt.Targets, Target{
-				Upstream: r.upstreams[t.Provider],
-				Model:    strings.ReplaceAll(t.Model, "$1", rest),
-			})
+		rt := &Route{Alias: w.route.Alias, Model: w.route.Model, Targets: make([]Target, len(w.route.Targets))}
+		for i, t := range w.route.Targets {
+			t.Model = strings.ReplaceAll(t.Model, "$1", rest)
+			rt.Targets[i] = t
 		}
 		return rt, true
 	}
@@ -104,4 +108,69 @@ func (r *Router) Aliases() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// exploreRate is how often lowest_latency tries a random target first, so
+// a target that was slow once gets measured again.
+const exploreRate = 0.05
+
+// Order returns the targets in the order to try them, per the strategy.
+// Failover always continues through the rest of the list.
+func (rt *Route) Order(stream bool, reg *health.Registry) []Target {
+	ts := append([]Target(nil), rt.Targets...)
+	if len(ts) < 2 {
+		return ts
+	}
+	switch rt.Model.Strategy {
+	case "weighted":
+		weightedShuffle(ts)
+	case "lowest_latency":
+		lowestLatency(ts, stream, reg)
+	}
+	return ts
+}
+
+// weightedShuffle orders targets randomly in proportion to weight
+// (Efraimidis-Spirakis). Weight-0 targets go last, in config order.
+func weightedShuffle(ts []Target) {
+	key := make([]float64, len(ts))
+	for i, t := range ts {
+		if t.Weight <= 0 {
+			key[i] = -1 - float64(i)/float64(len(ts)) // keep config order
+			continue
+		}
+		key[i] = math.Pow(rand.Float64(), 1/float64(t.Weight)) //nolint:gosec // load spreading, not security
+	}
+	sort.Sort(byKey{ts, key})
+}
+
+// lowestLatency puts never-measured targets first (to measure them), then
+// the fastest. Now and then one target is tried first at random.
+func lowestLatency(ts []Target, stream bool, reg *health.Registry) {
+	key := make([]float64, len(ts))
+	for i, t := range ts {
+		ms, ok := reg.Get(t.Upstream.Name(), t.Model).Latency(stream)
+		if !ok {
+			ms = -1
+		}
+		key[i] = -ms // byKey sorts descending
+	}
+	sort.Stable(byKey{ts, key})
+	if rand.Float64() < exploreRate { //nolint:gosec // load spreading, not security
+		j := 1 + rand.IntN(len(ts)-1) //nolint:gosec
+		ts[0], ts[j] = ts[j], ts[0]
+	}
+}
+
+// byKey sorts targets by key, highest first.
+type byKey struct {
+	ts  []Target
+	key []float64
+}
+
+func (b byKey) Len() int           { return len(b.ts) }
+func (b byKey) Less(i, j int) bool { return b.key[i] > b.key[j] }
+func (b byKey) Swap(i, j int) {
+	b.ts[i], b.ts[j] = b.ts[j], b.ts[i]
+	b.key[i], b.key[j] = b.key[j], b.key[i]
 }

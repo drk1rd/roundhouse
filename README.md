@@ -9,10 +9,11 @@ and route any model name to any provider, with automatic failover.
 > In a railway roundhouse, every engine comes home to one central building,
 > and its turntable sends each one out on whichever track it needs.
 
-> **Status: early development (milestone M0).** The core proxy works: routing,
-> streaming, failover across keys and providers, and per-application keys.
-> Usage history in Postgres, cost tracking, budgets and the dashboard are
-> next. See [the plan](docs/PLAN.md).
+> **Status: early development (milestone M1).** The core proxy works: routing
+> strategies, streaming, failover across keys, models and providers, key
+> cooldowns, circuit breakers and per-application keys. Usage history in
+> Postgres, cost tracking, budgets and the dashboard are next.
+> See [the plan](docs/PLAN.md).
 
 ## Why
 
@@ -92,13 +93,43 @@ Native Anthropic, AWS Bedrock and Azure OpenAI adapters are planned.
 
 ## How failover works
 
+Each model name has a **strategy** that picks the order of its targets:
+
+| Strategy | Order |
+|---|---|
+| `fallback` (default) | As written in the config |
+| `weighted` | Random, in proportion to `weight` (`weight: 0` = only as a fallback) |
+| `lowest_latency` | Fastest first, by measured time to first token (streams) or latency. New targets are tried first so they get measured, and now and then a random one goes first so a slow target gets re-measured. |
+
+Failover then walks the rest of the list:
+
 | Upstream result | What Roundhouse does |
 |---|---|
-| 429 rate limited, 401/403 bad key, 402 out of credit | Try the next key for the same target |
-| 5xx | Retry once (preferring another key), then go to the next target |
+| 429 rate limited | That key rests: `Retry-After` if sent, otherwise 1s, 2s, 4s… up to 2 min. Try another key. |
+| 401/403 bad key, 402 out of credit | That key is **parked** for 10 min, then one request probes it. Try another key. |
+| 5xx | Retry once after a short jittered wait (preferring another key), then go to the next target |
 | Timeout or connection error | Go to the next target |
-| Prompt too long for the model | Go to the next target |
+| Prompt too long for the model | Go to a target with a larger `context_window` |
 | Any other 4xx | Return it to the client, in OpenAI error format |
+
+Within a provider, each request goes to the usable key with the fewest
+requests in flight.
+
+**Circuit breakers.** Each (provider, model) has a breaker. By default it
+opens when at least half of 5+ requests in the last minute failed with a
+5xx, timeout or connection error. While it is open, the target is skipped
+without being called. After 30s, one request probes it: success closes the
+breaker, failure doubles the wait (up to 5 min).
+
+Targets are also skipped when:
+- all their keys are resting
+- the prompt clearly exceeds their `context_window`
+
+Skipped targets appear in the request's attempt chain with the reason. If
+every target was skipped, one is still tried, because a guess about health
+or size shouldn't fail a request that might have worked. If every key is
+resting, the client gets a 429 with `Retry-After` set to when the first key
+is back.
 
 **Streams:** Roundhouse waits for the upstream's first event before sending
 anything to the client. Until then a failure is invisible, and the next
@@ -121,6 +152,7 @@ Each request also has an attempt budget (`retry.max_attempts`).
 | `POST /v1/chat/completions` | Streaming and non-streaming; unknown fields pass through untouched |
 | `GET /v1/models` | The model names this key may use |
 | `GET /healthz`, `GET /readyz` | Liveness and readiness (readiness turns off while draining) |
+| `GET /admin/api/providers` | Every key's state (healthy/cooling/dead), in-flight count and last error, plus every target's circuit state and latency. Needs `server.admin_token`. |
 
 Request headers:
 - `Authorization: Bearer rh-live_...` (or `x-api-key`)

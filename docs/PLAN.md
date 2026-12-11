@@ -2,7 +2,7 @@
 
 > Name: **Roundhouse** (module `github.com/drk1rd/roundhouse`, image `ghcr.io/drk1rd/roundhouse`, CLI `roundhouse` / `rh`, env prefix `ROUNDHOUSE_`). A rail roundhouse is the hub where every engine comes home; its turntable sends engines out on any track.
 > Goal: a self-hostable orchestrator that any organization or person can run. Put in any number of provider keys, route any model name to any provider with fallbacks, give each application its own key, and track usage, cost and fallbacks per application.
-> Status: M0 in progress.
+> Status: M0 and M1 done. Next: M2 (usage history).
 
 ## 1. Goals
 

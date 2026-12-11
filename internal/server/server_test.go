@@ -54,13 +54,34 @@ type env struct {
 	limited string
 }
 
-func setup(t *testing.T) *env {
+const defaultModels = `
+models:
+  smart:
+    targets:
+      - { provider: primary, model: model-a }
+      - { provider: backup, model: model-b }
+    timeouts: { ttft: 300ms, idle: 300ms, total: 5s }
+  "openrouter/*":
+    targets: [ { provider: primary, model: "$1" } ]
+`
+
+func setup(t *testing.T) *env { return setupWith(t, defaultModels, "") }
+
+// setupWith starts a gateway in front of a fake upstream. models and extra
+// are YAML appended to the base config (providers and virtual keys).
+func setupWith(t *testing.T, models, extra string) *env {
 	t.Helper()
+	if extra == "" {
+		extra = "reliability: { retry_backoff: 1ms }"
+	}
 	up := fu.New()
 	t.Cleanup(up.Close)
 	key, hash, _ := auth.Generate()
 	limited, lhash, _ := auth.Generate()
 	yaml := `
+server:
+  admin_token: ` + adminToken + `
+` + extra + `
 providers:
   primary:
     type: openai_compat
@@ -70,14 +91,7 @@ providers:
     type: openai_compat
     base_url: ` + up.URL + `
     keys: [ { label: b1, value: kb } ]
-models:
-  smart:
-    targets:
-      - { provider: primary, model: model-a }
-      - { provider: backup, model: model-b }
-    timeouts: { ttft: 300ms, idle: 300ms, total: 5s }
-  "openrouter/*":
-    targets: [ { provider: primary, model: "$1" } ]
+` + models + `
 virtual_keys:
   - name: svc
     key_sha256: ` + hash + `
@@ -152,6 +166,8 @@ func wantAPIError(t *testing.T, r *http.Response, status int, typ string) string
 	}
 	return b
 }
+
+const adminToken = "3b5d5c3712955042212316173ccf37be800a1d4b8b1b0d7d8c6d8ad1e8f8a0c1"
 
 const chatBody = `{"model":"smart","messages":[{"role":"user","content":"hi"}],"temperature":0.3,"unknown_field":{"kept":true}}`
 const streamBody = `{"model":"smart","stream":true,"messages":[{"role":"user","content":"hi"}]}`

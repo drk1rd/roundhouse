@@ -24,10 +24,13 @@ const (
 type Attempt struct {
 	Provider  string `json:"provider"`
 	Model     string `json:"model"`
-	Key       string `json:"key"` // key label, never the secret
+	Key       string `json:"key,omitempty"` // key label, never the secret
 	Status    int    `json:"status,omitempty"`
 	Class     string `json:"class,omitempty"`
 	LatencyMS int64  `json:"latency_ms"`
+	// Skipped is set (and nothing was sent) when the router passed over
+	// this target: circuit_open, context_window or no_key_available.
+	Skipped string `json:"skipped,omitempty"`
 }
 
 // Record is one finished request.

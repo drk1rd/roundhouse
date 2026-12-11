@@ -25,6 +25,34 @@ type Config struct {
 	Providers   map[string]Provider `yaml:"providers"`
 	Models      map[string]Model    `yaml:"models"`
 	VirtualKeys []VirtualKey        `yaml:"virtual_keys"`
+	Reliability Reliability         `yaml:"reliability"`
+}
+
+// Reliability tunes failover behaviour shared by all models.
+type Reliability struct {
+	CircuitBreaker CircuitBreaker `yaml:"circuit_breaker"`
+	KeyCooldown    KeyCooldown    `yaml:"key_cooldown"`
+	// RetryBackoff is the base wait before retrying a target after a 5xx.
+	// The actual wait is jittered between 0.5x and 1.5x.
+	RetryBackoff Duration `yaml:"retry_backoff"`
+}
+
+// CircuitBreaker stops traffic to a (provider, model) that keeps failing.
+type CircuitBreaker struct {
+	Enabled     *bool    `yaml:"enabled"`
+	Window      Duration `yaml:"window"`
+	MinRequests int      `yaml:"min_requests"`
+	FailureRate float64  `yaml:"failure_rate"`
+	OpenFor     Duration `yaml:"open_for"`
+	MaxOpenFor  Duration `yaml:"max_open_for"`
+}
+
+// KeyCooldown says how long a provider key rests after failures.
+type KeyCooldown struct {
+	RateLimitBase Duration `yaml:"rate_limit_base"`
+	RateLimitMax  Duration `yaml:"rate_limit_max"`
+	AuthFailure   Duration `yaml:"auth_failure"`
+	Payment       Duration `yaml:"payment"`
 }
 
 // Server holds listener settings.
@@ -34,6 +62,8 @@ type Server struct {
 	ShutdownTimeout Duration `yaml:"shutdown_timeout"`
 	// TrustRequestID lets clients' X-Request-Id be kept as trace_id in logs.
 	TrustRequestID bool `yaml:"trust_request_id"`
+	// AdminToken enables /admin/api. Leave unset to disable it.
+	AdminToken secret.Secret `yaml:"admin_token"`
 }
 
 // Log holds logging settings.
@@ -81,7 +111,7 @@ func (k *ProviderKey) UnmarshalYAML(n *yaml.Node) error {
 
 // Model is a client-facing alias and the targets that can serve it.
 type Model struct {
-	Strategy string        `yaml:"strategy"` // fallback (others arrive in M1)
+	Strategy string        `yaml:"strategy"` // fallback | weighted | lowest_latency
 	Targets  []Target      `yaml:"targets"`
 	Retry    Retry         `yaml:"retry"`
 	Timeouts ModelTimeouts `yaml:"timeouts"`
@@ -91,6 +121,12 @@ type Model struct {
 type Target struct {
 	Provider string `yaml:"provider"`
 	Model    string `yaml:"model"`
+	// Weight is used by the weighted strategy. Default 1; 0 means the
+	// target is only used as a fallback.
+	Weight *int `yaml:"weight"`
+	// ContextWindow, in tokens, lets the router skip this target when the
+	// prompt clearly won't fit. 0 = unknown.
+	ContextWindow int `yaml:"context_window"`
 }
 
 // Retry bounds the attempt loop.
@@ -141,6 +177,7 @@ const (
 	DefaultIdle            = 90 * time.Second
 	DefaultTotal           = 10 * time.Minute
 	DefaultMaxAttempts     = 4
+	DefaultRetryBackoff    = 200 * time.Millisecond
 )
 
 // Load reads, interpolates, decodes, defaults and validates a config file.
@@ -193,6 +230,29 @@ func (c *Config) applyDefaults() {
 	if c.Log.Level == "" {
 		c.Log.Level = "info"
 	}
+	r := &c.Reliability
+	if r.RetryBackoff == 0 {
+		r.RetryBackoff = Duration(DefaultRetryBackoff)
+	}
+	cb := &r.CircuitBreaker
+	if cb.Enabled == nil {
+		t := true
+		cb.Enabled = &t
+	}
+	setDur(&cb.Window, time.Minute)
+	setDur(&cb.OpenFor, 30*time.Second)
+	setDur(&cb.MaxOpenFor, 5*time.Minute)
+	if cb.MinRequests == 0 {
+		cb.MinRequests = 5
+	}
+	if cb.FailureRate == 0 {
+		cb.FailureRate = 0.5
+	}
+	kc := &r.KeyCooldown
+	setDur(&kc.RateLimitBase, time.Second)
+	setDur(&kc.RateLimitMax, 2*time.Minute)
+	setDur(&kc.AuthFailure, 10*time.Minute)
+	setDur(&kc.Payment, 10*time.Minute)
 	for name, p := range c.Providers {
 		if p.Timeouts.Connect == 0 {
 			p.Timeouts.Connect = Duration(DefaultConnectTimeout)
@@ -239,6 +299,27 @@ func (c *Config) Validate() error {
 	if c.Server.MaxBodyBytes < 0 {
 		add("server.max_body_bytes: must be positive")
 	}
+	if t := c.Server.AdminToken.Reveal(); t != "" {
+		if len(t) < 32 {
+			add("server.admin_token: must be at least 32 characters (try: openssl rand -hex 32)")
+		}
+		for _, weak := range []string{"changeme", "change-me", "admin", "secret", "password", "internal-secret"} {
+			if strings.Contains(strings.ToLower(t), weak) {
+				add("server.admin_token: looks like a placeholder; generate a random one")
+				break
+			}
+		}
+	}
+	cb := c.Reliability.CircuitBreaker
+	if cb.FailureRate <= 0 || cb.FailureRate > 1 {
+		add("reliability.circuit_breaker.failure_rate: must be in (0, 1]")
+	}
+	if cb.MinRequests < 1 {
+		add("reliability.circuit_breaker.min_requests: must be at least 1")
+	}
+	if cb.Window.D() < 10*time.Millisecond {
+		add("reliability.circuit_breaker.window: too short")
+	}
 
 	if len(c.Providers) == 0 {
 		add("providers: at least one provider is required")
@@ -284,8 +365,12 @@ func (c *Config) Validate() error {
 		if strings.Count(name, "*") > 1 || (strings.Contains(name, "*") && !strings.HasSuffix(name, "*")) {
 			add("%s: a wildcard alias may only have one trailing '*'", where)
 		}
-		if m.Strategy != "fallback" {
-			add("%s.strategy: %q is not supported yet (supported: fallback)", where, m.Strategy)
+		switch m.Strategy {
+		case "fallback", "weighted", "lowest_latency":
+		case "lowest_cost":
+			add("%s.strategy: lowest_cost needs the pricing catalogue (milestone M2); use fallback, weighted or lowest_latency", where)
+		default:
+			add("%s.strategy: %q is unknown (use fallback, weighted or lowest_latency)", where, m.Strategy)
 		}
 		if len(m.Targets) == 0 {
 			add("%s.targets: at least one target is required", where)
@@ -296,6 +381,12 @@ func (c *Config) Validate() error {
 			}
 			if t.Model == "" {
 				add("%s.targets[%d].model: required", where, i)
+			}
+			if t.Weight != nil && (*t.Weight < 0 || *t.Weight > 1000) {
+				add("%s.targets[%d].weight: must be between 0 and 1000", where, i)
+			}
+			if t.ContextWindow < 0 {
+				add("%s.targets[%d].context_window: must not be negative", where, i)
 			}
 			if strings.Contains(t.Model, "$1") && !strings.HasSuffix(name, "*") {
 				add("%s.targets[%d].model: $1 only works in a wildcard alias", where, i)
@@ -329,6 +420,12 @@ func (c *Config) Validate() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+func setDur(d *Duration, def time.Duration) {
+	if *d == 0 {
+		*d = Duration(def)
+	}
 }
 
 func sortedKeys[V any](m map[string]V) []string {

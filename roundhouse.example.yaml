@@ -11,9 +11,30 @@ server:
   max_body_bytes: 33554432       # 32 MiB, room for base64 images
   shutdown_timeout: 60s          # how long in-flight streams get to finish
   trust_request_id: false        # keep clients' X-Request-Id as trace_id in logs
+  # Enables GET /admin/api/providers (key and circuit health). Omit to disable.
+  # Generate with: openssl rand -hex 32
+  admin_token: "${ROUNDHOUSE_ADMIN_TOKEN:-}"
 
 log:
   level: info                    # debug | info | warn | error
+
+# ---------------------------------------------------------------------------
+# Reliability: how failures are handled. All optional; these are the defaults.
+# ---------------------------------------------------------------------------
+reliability:
+  retry_backoff: 200ms           # wait (jittered 0.5x-1.5x) before retrying a 5xx
+  key_cooldown:
+    rate_limit_base: 1s          # a 429 without Retry-After rests the key 1s, 2s, 4s...
+    rate_limit_max: 2m           # ...up to this (also caps Retry-After)
+    auth_failure: 10m            # a 401/403 parks the key, then one request probes it
+    payment: 10m                 # a 402 (out of credit) parks the key the same way
+  circuit_breaker:               # per (provider, model)
+    enabled: true
+    window: 1m                   # look at results from the last minute
+    min_requests: 5              # need at least this many to judge
+    failure_rate: 0.5            # open at 50% 5xx/timeouts/connection errors
+    open_for: 30s                # skip it this long, then let one probe through
+    max_open_for: 5m             # the open period doubles on each failed probe
 
 # ---------------------------------------------------------------------------
 # Providers: upstream accounts. Each has a pool of keys; when one key is rate
@@ -53,18 +74,24 @@ providers:
   #   keys: [ "ollama" ]         # Ollama ignores the key, but one is required
 
 # ---------------------------------------------------------------------------
-# Models: the names your applications ask for. Each name maps to targets that
-# are tried in order. A target fails over to the next when it times out,
-# returns 5xx (after one retry), or the prompt is too long for it. Client
-# mistakes (other 4xx) are returned straight away.
+# Models: the names your applications ask for. Each name maps to targets.
+# The strategy picks the order to try them; failover then walks the rest:
+#   fallback        in the order written (default)
+#   weighted        random, in proportion to each target's weight
+#   lowest_latency  fastest first (time to first token for streams)
+# A target fails over to the next when it times out, returns 5xx (after one
+# retry), or the prompt is too long for it. Client mistakes (other 4xx) are
+# returned straight away.
 # ---------------------------------------------------------------------------
 models:
   smart:
     strategy: fallback
     targets:
-      - { provider: openrouter, model: anthropic/claude-sonnet-4.5 }
-      - { provider: openai, model: gpt-5 }
-      - { provider: openrouter, model: google/gemini-2.5-pro }
+      - { provider: openrouter, model: anthropic/claude-sonnet-4.5, context_window: 200000 }
+      - { provider: openai, model: gpt-5, context_window: 400000 }
+      - { provider: openrouter, model: google/gemini-2.5-pro, context_window: 1000000 }
+      # context_window (tokens) is optional; when set, prompts that clearly
+      # won't fit skip the target instead of wasting a call.
     retry: { max_attempts: 4 }   # across all targets and keys
     timeouts:
       ttft: 30s                  # streams: wait this long for the first token
@@ -72,9 +99,18 @@ models:
       total: 10m                 # whole request, all attempts
 
   fast:
+    strategy: lowest_latency
     targets:
       - { provider: groq, model: llama-3.3-70b-versatile }
       - { provider: gemini, model: gemini-2.5-flash }
+
+  # Split traffic 80/20 between two providers; weight 0 = only as a fallback.
+  balanced:
+    strategy: weighted
+    targets:
+      - { provider: openrouter, model: openai/gpt-5-mini, weight: 8 }
+      - { provider: openai, model: gpt-5-mini, weight: 2 }
+      - { provider: gemini, model: gemini-2.5-flash, weight: 0 }
 
   # Keep old model names working while services migrate.
   gemini-2.5-flash:

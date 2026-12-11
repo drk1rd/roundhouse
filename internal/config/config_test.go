@@ -91,8 +91,8 @@ providers:
     headers: { Authorization: "Bearer x" }
 models:
   "a*b":
-    strategy: weighted
-    targets: [ { provider: nope, model: "" } ]
+    strategy: lowest_cost
+    targets: [ { provider: nope, model: "", weight: -1 } ]
 virtual_keys:
   - name: a
     key_sha256: not-hex
@@ -106,6 +106,7 @@ virtual_keys:
 	for _, want := range []string{
 		"not supported yet", "query string", "at least one key", "credentials in keys",
 		"one trailing", "unknown provider", "model: required", "64 hex", "duplicate \"a\"",
+		"lowest_cost needs", "weight: must be",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("missing %q in:\n%v", want, err)
@@ -125,5 +126,23 @@ func TestRequiresVirtualKey(t *testing.T) {
 	_, err := Parse([]byte(cfg), env(map[string]string{"OR_KEY_1": "a", "OR_KEY_2": "b"}))
 	if err == nil || !strings.Contains(err.Error(), "at least one virtual key") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAdminTokenValidation(t *testing.T) {
+	e := env(map[string]string{"OR_KEY_1": "a", "OR_KEY_2": "b"})
+	for tok, want := range map[string]string{
+		"short":                               "at least 32",
+		"changeme-changeme-changeme-changeme": "placeholder",
+		"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08": "",
+	} {
+		cfg := strings.Replace(base, "server:\n", "server:\n  admin_token: \""+tok+"\"\n", 1)
+		_, err := Parse([]byte(cfg), e)
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%q rejected: %v", tok, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
+			t.Errorf("%q: want %q, got %v", tok, want, err)
+		}
 	}
 }

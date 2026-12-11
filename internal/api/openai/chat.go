@@ -18,6 +18,7 @@ import (
 	"github.com/tidwall/sjson"
 
 	"github.com/drk1rd/roundhouse/internal/apierr"
+	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/provider"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
@@ -39,9 +40,11 @@ var (
 // Handler serves the OpenAI-compatible endpoints.
 type Handler struct {
 	Router       *router.Router
+	Health       *health.Registry
 	Sink         usage.Sink
 	Log          *slog.Logger
 	MaxBodyBytes int64
+	RetryBackoff time.Duration
 }
 
 // ChatCompletions handles POST /v1/chat/completions.
@@ -100,77 +103,10 @@ type exec struct {
 	rec       *usage.Record
 	start     time.Time
 	wantUsage bool
-}
 
-// run tries targets in order until one succeeds or the attempt budget, the
-// deadline or the targets run out.
-//
-//   - key-level failures (429, 401/403, 402) move to the next key of the same target
-//   - a 5xx retries the target once, then moves on
-//   - timeouts, network errors and context-length errors move to the next target
-//   - other 4xx and content-filter refusals go straight back to the client
-func (ex *exec) run() {
-	m := ex.route.Model
-	ctx, cancel := context.WithTimeout(ex.r.Context(), m.Timeouts.Total.D())
-	defer cancel()
-	budget := m.Retry.MaxAttempts
-	var last *provider.Error
-
-targets:
-	for _, t := range ex.route.Targets {
-		if len(ex.rec.Attempts) >= budget || ctx.Err() != nil {
-			break
-		}
-		body, err := ex.bodyFor(t.Model)
-		if err != nil {
-			ex.fail(apierr.BadRequest("Could not rewrite the request body: "+err.Error()), "bad_request")
-			return
-		}
-		n := t.Upstream.NumKeys()
-		tried := make([]bool, n)
-		next := t.Upstream.NextKey()
-		retried := false
-		for len(ex.rec.Attempts) < budget && ctx.Err() == nil {
-			key := -1
-			for i := range n {
-				if c := (next + i) % n; !tried[c] {
-					key = c
-					break
-				}
-			}
-			if key < 0 {
-				continue targets // every key of this target failed
-			}
-			done, perr := ex.attempt(ctx, t, key, body)
-			if done {
-				return
-			}
-			last = perr
-			switch {
-			case perr.Class == provider.ClassCancelled:
-				ex.cancelled()
-				return
-			case perr.Class.KeyLevel():
-				tried[key] = true
-			case perr.Class == provider.ClassUpstream5xx && !retried:
-				retried = true
-				next = key + 1 // prefer a different key for the retry
-			case perr.Class == provider.ClassBadRequest || perr.Class == provider.ClassContentFilter:
-				ex.failUpstream(perr)
-				return
-			default:
-				continue targets
-			}
-		}
-	}
-	if ex.r.Context().Err() != nil {
-		ex.cancelled()
-		return
-	}
-	if last == nil || ctx.Err() != nil && last.Class != provider.ClassTimeout {
-		last = &provider.Error{Class: provider.ClassTimeout, Message: "request exceeded its total timeout"}
-	}
-	ex.failUpstream(last)
+	attempts  int           // upstream calls made (skipped targets don't count)
+	aStart    time.Time     // start of the current attempt
+	firstByte time.Duration // current attempt: TTFT (stream) or full latency
 }
 
 // bodyFor rewrites the model field and, for streams, asks for usage.
@@ -188,10 +124,11 @@ func (ex *exec) bodyFor(model string) ([]byte, error) {
 // attempt makes one upstream call. done means a response (success, or a
 // committed stream) went to the client and the loop must stop.
 func (ex *exec) attempt(ctx context.Context, t router.Target, key int, body []byte) (done bool, perr *provider.Error) {
-	aStart := time.Now()
-	att := usage.Attempt{Provider: t.Upstream.Name(), Model: t.Model, Key: t.Upstream.KeyLabel(key)}
+	ex.aStart = time.Now()
+	ex.firstByte = 0
+	att := usage.Attempt{Provider: t.Upstream.Name(), Model: t.Model, Key: t.Upstream.Keys().Label(key)}
 	defer func() {
-		att.LatencyMS = time.Since(aStart).Milliseconds()
+		att.LatencyMS = time.Since(ex.aStart).Milliseconds()
 		if perr != nil {
 			att.Class = string(perr.Class)
 		}
@@ -224,13 +161,13 @@ func (ex *exec) attempt(ctx context.Context, t router.Target, key int, body []by
 	if !ex.rec.Stream {
 		return ex.finishJSON(actx, resp)
 	}
-	return ex.finishStream(actx, acancel, ttft, resp, len(ex.rec.Attempts)+1)
+	return ex.finishStream(actx, acancel, ttft, resp)
 }
 
 func (ex *exec) setRoute(t router.Target, key int) {
 	ex.rec.Provider = t.Upstream.Name()
 	ex.rec.UpstreamModel = t.Model
-	ex.rec.ProviderKey = t.Upstream.KeyLabel(key)
+	ex.rec.ProviderKey = t.Upstream.Keys().Label(key)
 }
 
 func (ex *exec) finishJSON(ctx context.Context, resp *http.Response) (bool, *provider.Error) {
@@ -242,15 +179,20 @@ func (ex *exec) finishJSON(ctx context.Context, resp *http.Response) (bool, *pro
 		return false, &provider.Error{Class: provider.ClassUpstream5xx, Status: resp.StatusCode,
 			Message: "upstream response larger than " + strconv.Itoa(maxResponseBody) + " bytes"}
 	}
+	if !gjson.ValidBytes(b) {
+		return false, &provider.Error{Class: provider.ClassUpstream5xx, Status: resp.StatusCode,
+			Message: "upstream returned a non-JSON body for a non-streaming request"}
+	}
 	// Some providers report failures as an error object with a 200 status.
 	if isErrorChunk(b) {
 		return false, provider.FromErrorBody(b)
 	}
+	ex.firstByte = time.Since(ex.aStart)
 	ex.readUsage(gjson.GetBytes(b, "usage"))
 
 	h := ex.w.Header()
 	h.Set("Content-Type", "application/json")
-	ex.gatewayHeaders(len(ex.rec.Attempts) + 1)
+	ex.gatewayHeaders()
 	if ex.rec.CostSource == "provider" {
 		h.Set("X-Gateway-Cost-USD", strconv.FormatFloat(ex.rec.CostUSD, 'f', -1, 64))
 	}
@@ -263,7 +205,7 @@ func (ex *exec) finishJSON(ctx context.Context, resp *http.Response) (bool, *pro
 // finishStream reads up to the first real event before writing anything, so
 // a failure there can still fail over invisibly. That first event is the
 // commit point; after it, failures end the stream with an error event.
-func (ex *exec) finishStream(ctx context.Context, cancel context.CancelCauseFunc, ttft *time.Timer, resp *http.Response, attemptNo int) (bool, *provider.Error) {
+func (ex *exec) finishStream(ctx context.Context, cancel context.CancelCauseFunc, ttft *time.Timer, resp *http.Response) (bool, *provider.Error) {
 	sr := sse.NewReader(resp.Body)
 	var first *sse.Event
 	for first == nil {
@@ -288,6 +230,7 @@ func (ex *exec) finishStream(ctx context.Context, cancel context.CancelCauseFunc
 	// Commit.
 	ttft.Stop()
 	ex.rec.TTFT = time.Since(ex.start)
+	ex.firstByte = time.Since(ex.aStart)
 	idleD := ex.route.Model.Timeouts.Idle.D()
 	idle := time.AfterFunc(idleD, func() { cancel(errIdle) })
 	defer idle.Stop()
@@ -296,7 +239,7 @@ func (ex *exec) finishStream(ctx context.Context, cancel context.CancelCauseFunc
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Accel-Buffering", "no")
-	ex.gatewayHeaders(attemptNo)
+	ex.gatewayHeaders()
 	ex.w.WriteHeader(http.StatusOK)
 	ex.rec.HTTPStatus = http.StatusOK
 	sw := sse.NewWriter(ex.w)
@@ -433,7 +376,7 @@ func (ex *exec) transportErr(ctx context.Context, err error) *provider.Error {
 
 // failUpstream turns the last upstream failure into the client's error.
 func (ex *exec) failUpstream(p *provider.Error) {
-	n := len(ex.rec.Attempts)
+	n := ex.attempts
 	suffix := fmt.Sprintf(" (%d attempt%s)", n, plural(n))
 	var e *apierr.Error
 	switch p.Class {
@@ -469,7 +412,7 @@ func (ex *exec) failUpstream(p *provider.Error) {
 }
 
 func (ex *exec) fail(e *apierr.Error, class string) {
-	ex.gatewayHeaders(len(ex.rec.Attempts))
+	ex.gatewayHeaders()
 	apierr.Write(ex.w, e)
 	ex.rec.Status = usage.StatusError
 	ex.rec.HTTPStatus = e.Status
@@ -477,13 +420,13 @@ func (ex *exec) fail(e *apierr.Error, class string) {
 	ex.rec.ErrorMessage = e.Message
 }
 
-func (ex *exec) gatewayHeaders(attempts int) {
+func (ex *exec) gatewayHeaders() {
 	h := ex.w.Header()
 	if ex.rec.Provider != "" {
 		h.Set("X-Gateway-Provider", ex.rec.Provider)
 		h.Set("X-Gateway-Upstream-Model", ex.rec.UpstreamModel)
 	}
-	h.Set("X-Gateway-Attempts", strconv.Itoa(attempts))
+	h.Set("X-Gateway-Attempts", strconv.Itoa(ex.attempts))
 }
 
 func (ex *exec) readUsage(u gjson.Result) {

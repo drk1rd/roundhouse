@@ -8,10 +8,10 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"sync/atomic"
 	"time"
 
 	"github.com/drk1rd/roundhouse/internal/config"
+	"github.com/drk1rd/roundhouse/internal/keys"
 	"github.com/drk1rd/roundhouse/internal/version"
 )
 
@@ -21,12 +21,13 @@ type Client struct {
 	baseURL string
 	headers http.Header
 	keys    []config.ProviderKey
-	next    atomic.Uint64
+	pool    *keys.Pool
 	http    *http.Client
 }
 
-// New builds a Client with its own tuned connection pool.
-func New(name string, p config.Provider) *Client {
+// New builds a Client with its own tuned connection pool. The key pool's
+// index i must be p.Keys[i].
+func New(name string, p config.Provider, pool *keys.Pool) *Client {
 	dialer := &net.Dialer{Timeout: p.Timeouts.Connect.D(), KeepAlive: 30 * time.Second}
 	tr := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
@@ -47,21 +48,18 @@ func New(name string, p config.Provider) *Client {
 		baseURL: p.BaseURL,
 		headers: h,
 		keys:    p.Keys,
+		pool:    pool,
 		// No client timeout: streams can run for minutes. The router bounds
 		// every attempt with a context instead.
 		http: &http.Client{Transport: tr},
 	}
 }
 
-func (c *Client) Name() string          { return c.name }
-func (c *Client) NumKeys() int          { return len(c.keys) }
-func (c *Client) KeyLabel(i int) string { return c.keys[i].Label }
+// Name is the provider name from the config.
+func (c *Client) Name() string { return c.name }
 
-// NextKey spreads load across keys round-robin.
-func (c *Client) NextKey() int {
-	n := uint64(len(c.keys))
-	return int((c.next.Add(1) - 1) % n) //nolint:gosec // result is < len(keys)
-}
+// Keys is the provider's key pool.
+func (c *Client) Keys() *keys.Pool { return c.pool }
 
 // Do sends one request. The key goes in the Authorization header only.
 func (c *Client) Do(ctx context.Context, path string, body []byte, key int) (*http.Response, error) {

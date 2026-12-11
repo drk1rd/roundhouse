@@ -45,6 +45,8 @@ type Server struct {
 	scripts  map[string][]Step
 	pos      map[string]int
 	requests []Request
+	funcs    map[string]func(int) Step
+	calls    map[string]int
 }
 
 // New starts a fake upstream.
@@ -62,6 +64,34 @@ func (s *Server) Script(model string, steps ...Step) {
 	s.pos[model] = 0
 }
 
+// ScriptKey sets responses for one model when called with one upstream key
+// (the raw key, e.g. "k1"). It takes priority over Script for that key.
+func (s *Server) ScriptKey(model, key string, steps ...Step) {
+	s.Script(model+"\x00Bearer "+key, steps...)
+}
+
+// Func makes every request for model run f instead of a script, for
+// randomised chaos tests. f must be safe for concurrent use.
+func (s *Server) Func(model string, f func(n int) Step) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.funcs == nil {
+		s.funcs = map[string]func(int) Step{}
+	}
+	s.funcs[model] = f
+}
+
+// Count returns how many requests the fake received for model.
+func (s *Server) Count(model string) int {
+	n := 0
+	for _, r := range s.Requests() {
+		if r.Model == model {
+			n++
+		}
+	}
+	return n
+}
+
 // Requests returns everything received so far.
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
@@ -74,15 +104,28 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	model := gjson.GetBytes(body, "model").String()
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Model: model, Auth: r.Header.Get("Authorization"), Body: body})
-	steps := s.scripts[model]
+	id := model
+	if _, ok := s.scripts[model+"\x00"+r.Header.Get("Authorization")]; ok {
+		id = model + "\x00" + r.Header.Get("Authorization")
+	}
+	steps := s.scripts[id]
 	var st Step
-	if len(steps) > 0 {
-		i := s.pos[model]
+	if f := s.funcs[model]; f != nil {
+		if s.calls == nil {
+			s.calls = map[string]int{}
+		}
+		s.calls[model]++
+		n := s.calls[model]
+		s.mu.Unlock()
+		st, steps = f(n), []Step{{}}
+		s.mu.Lock()
+	} else if len(steps) > 0 {
+		i := s.pos[id]
 		if i >= len(steps) {
 			i = len(steps) - 1
 		}
 		st = steps[i]
-		s.pos[model]++
+		s.pos[id]++
 	}
 	s.mu.Unlock()
 
@@ -105,7 +148,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	if status == 0 {
 		status = http.StatusOK
 	}
-	if st.Events == nil || status != http.StatusOK {
+	stream := gjson.GetBytes(body, "stream").Bool()
+	if st.Events == nil || status != http.StatusOK || (!stream && st.Body != "") {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, st.Body)
