@@ -1,4 +1,4 @@
-<p><img src="site/favicon.svg" width="64" height="64" alt="Roundhouse"></p>
+<p><img src="site/icon-tile.svg" width="64" height="64" alt="Roundhouse"></p>
 
 # Roundhouse
 
