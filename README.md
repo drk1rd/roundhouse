@@ -4,7 +4,6 @@ A self-hosted gateway for every LLM call your organization makes.
 
 [![CI](https://github.com/drk1rd/roundhouse/actions/workflows/ci.yml/badge.svg)](https://github.com/drk1rd/roundhouse/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/drk1rd/roundhouse?sort=semver)](https://github.com/drk1rd/roundhouse/releases)
-[![Go Report Card](https://goreportcard.com/badge/github.com/drk1rd/roundhouse)](https://goreportcard.com/report/github.com/drk1rd/roundhouse)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 Roundhouse sits between your applications and the model providers. Each
