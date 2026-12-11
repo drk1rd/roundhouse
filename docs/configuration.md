@@ -18,6 +18,27 @@ Any value can reference the environment:
 | `${NAME:-default}` | Optional, with a default (which may be empty). |
 | `$${` | A literal `${`. |
 
+### Secret managers
+
+Any value can also come from a secret manager or a mounted file:
+
+| Syntax | Reads |
+|---|---|
+| `${file:/run/secrets/openai}` | A file, trimmed (Docker and Kubernetes secrets). |
+| `${vault:secret/openai#api_key}` | HashiCorp Vault KV v2 at `VAULT_ADDR`, with `VAULT_TOKEN` (or `VAULT_TOKEN_FILE`, and `VAULT_NAMESPACE`). |
+| `${aws-sm:prod/openai#api_key}` | AWS Secrets Manager, with the default AWS credentials and region. |
+| `${gcp-sm:projects/my-proj/secrets/openai}` | Google Secret Manager (latest version unless one is given), with the default Google credentials. |
+
+`#field` picks a field when the secret is a JSON object. A reference that
+cannot be read stops startup and the error says which one and why.
+
+When the file uses any of these, Roundhouse reads them again every
+`server.secrets_refresh` (default `5m`, `0` turns it off) and puts changed
+provider keys and MCP server credentials into service without a restart:
+rotate a key in the secret manager and the gateway follows. Providers whose
+keys did not change keep their state (cooldowns, parked keys). Other
+changes to the file still need a restart.
+
 Durations are written as `500ms`, `30s`, `10m`, `6h` or `90d`.
 
 ## server

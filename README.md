@@ -52,6 +52,9 @@ every application used and spent.
 - **Prompts and experiments.** Versioned prompt templates with canary
   releases, shadow traffic to candidate models, and per-request feedback
   to compare them on outcome.
+- **Secret managers.** Read provider keys from Vault, AWS Secrets Manager,
+  Google Secret Manager or mounted files, and follow rotations without a
+  restart.
 - **Three ways to connect.** Each application or tenant uses the shared URL
   with its own key, a private URL plus its key, or a private URL alone.
 - **Keys, limits and budgets.** A virtual key per application with model

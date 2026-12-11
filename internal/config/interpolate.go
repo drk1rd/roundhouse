@@ -1,6 +1,8 @@
 package config
 
 import (
+	"github.com/drk1rd/roundhouse/internal/secrets"
+
 	"fmt"
 	"strings"
 
@@ -59,7 +61,8 @@ func expand(s string, lookup func(string) (string, bool)) (string, error) {
 		}
 		expr := s[i+2 : i+end]
 		name, def, hasDef := strings.Cut(expr, ":-")
-		if !validEnvName(name) {
+		ref := secrets.IsRef(name)
+		if !ref && !validEnvName(name) {
 			return "", fmt.Errorf("invalid variable name %q", name)
 		}
 		v, ok := lookup(name)
@@ -68,6 +71,8 @@ func expand(s string, lookup func(string) (string, bool)) (string, error) {
 			b.WriteString(v)
 		case hasDef:
 			b.WriteString(def)
+		case ref:
+			return "", fmt.Errorf("the secret %s could not be read", name)
 		default:
 			return "", fmt.Errorf("environment variable %s is not set", name)
 		}

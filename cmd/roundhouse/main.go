@@ -229,6 +229,13 @@ func serve(args []string, stderr io.Writer) int {
 		return 1
 	}
 	srv.Start(ctx)
+	if every := cfg.Server.SecretsRefresh; config.UsesSecretRefs(*path) && (every == nil || every.D() > 0) {
+		d := 5 * time.Minute
+		if every != nil {
+			d = every.D()
+		}
+		go refreshSecrets(ctx, srv, *path, d, log)
+	}
 	hs := server.NewHTTPServer(cfg.Server.Listen, srv.Handler(), log)
 
 	errc := make(chan error, 1)
@@ -281,6 +288,26 @@ func startUsage(ctx context.Context, db *pgxpool.Pool, w *usage.Writer, retentio
 		case <-ctx.Done():
 			return
 		case <-time.After(min(time.Duration(attempt+1)*5*time.Second, time.Minute)):
+		}
+	}
+}
+
+// refreshSecrets re-reads the config's secret references every interval and
+// puts changed provider keys into service.
+func refreshSecrets(ctx context.Context, srv *server.Server, path string, every time.Duration, log *slog.Logger) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+		fresh, err := config.Load(path)
+		if err != nil {
+			log.Warn("re-reading secrets failed; keeping the current ones", "err", err)
+			continue
+		}
+		if err := srv.RefreshSecrets(ctx, fresh); err != nil {
+			log.Warn("putting re-read secrets into service failed", "err", err)
 		}
 	}
 }

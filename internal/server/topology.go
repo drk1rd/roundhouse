@@ -37,7 +37,13 @@ type topology struct {
 // did not change keep their upstream and key pool, so cooldowns, parked
 // keys and in-flight counts carry over.
 func (s *Server) build(ctx context.Context, providers map[string]config.Provider, models map[string]config.Model) (*topology, error) {
-	merged, err := s.cfg.WithCatalog(providers, models)
+	base := s.cfg
+	if fp := s.fileProviders.Load(); fp != nil {
+		c := *s.cfg
+		c.Providers = *fp
+		base = &c
+	}
+	merged, err := base.WithCatalog(providers, models)
 	if err != nil {
 		return nil, err
 	}

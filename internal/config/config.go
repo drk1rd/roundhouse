@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/drk1rd/roundhouse/internal/secret"
+	"github.com/drk1rd/roundhouse/internal/secrets"
 )
 
 // Config is the whole configuration file.
@@ -276,6 +277,10 @@ type Server struct {
 	// SSO lets people sign in to the console with an OpenID Connect
 	// provider instead of the admin token, each with a role.
 	SSO *SSO `yaml:"sso"`
+	// SecretsRefresh re-reads secret references (vault:, aws-sm:, gcp-sm:,
+	// file:) this often and puts rotated provider keys and MCP credentials
+	// into service without a restart. Default 5m; 0 turns it off.
+	SecretsRefresh *Duration `yaml:"secrets_refresh"`
 }
 
 // SSO configures OpenID Connect sign-in to the console. Role lists hold
@@ -520,7 +525,30 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Parse(b, os.LookupEnv)
+	res := &secrets.Resolver{}
+	c, err := Parse(b, res.Lookup)
+	if err != nil {
+		if d := res.Errors(); d != "" {
+			err = fmt.Errorf("%w (%s)", err, d)
+		}
+		return nil, err
+	}
+	return c, nil
+}
+
+// UsesSecretRefs reports whether the file refers to a secret manager or
+// file, so its values may change while the gateway runs.
+func UsesSecretRefs(path string) bool {
+	b, err := os.ReadFile(path) //nolint:gosec // the operator's config path
+	if err != nil {
+		return false
+	}
+	for _, s := range secrets.Schemes {
+		if bytes.Contains(b, []byte("${"+s)) {
+			return true
+		}
+	}
+	return false
 }
 
 // Parse is Load without the file read; lookup resolves ${VAR} references.

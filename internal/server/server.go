@@ -80,7 +80,8 @@ type Server struct {
 	sso             *sso.Provider // nil: admin token only
 	audit           *audit.Log
 	orgs            *orgs.Store
-	batches         *batches.Handler // nil without a database
+	batches         *batches.Handler                           // nil without a database
+	fileProviders   atomic.Pointer[map[string]config.Provider] // re-read secrets, if any
 }
 
 // Options are the parts built outside the server.
@@ -755,4 +756,33 @@ func (s *Server) batchUpstream(name string) (batches.Upstream, bool) {
 	}
 	b, ok := up.(batches.Upstream)
 	return b, ok
+}
+
+// RefreshSecrets puts a re-read config file's provider keys and MCP
+// credentials into service (for secrets rotated in a secret manager).
+// Other changes to the file still need a restart.
+func (s *Server) RefreshSecrets(ctx context.Context, fresh *config.Config) error {
+	s.catMu.Lock()
+	defer s.catMu.Unlock()
+	providers := fresh.Providers
+	s.fileProviders.Store(&providers)
+	var dbProviders map[string]config.Provider
+	var dbModels map[string]config.Model
+	if s.catalog != nil && s.catLoaded.Load() {
+		var err error
+		if dbProviders, dbModels, err = s.catalog.Load(ctx, s.db); err != nil {
+			return err
+		}
+	}
+	t, err := s.build(ctx, dbProviders, dbModels)
+	if err != nil {
+		return err
+	}
+	s.install(t)
+	var db map[string]config.MCPServer
+	if s.catalog != nil {
+		db, _ = s.catalog.LoadMCP(ctx, s.db)
+	}
+	s.mcp.Replace(mcpUpstreams(fresh.MCPServers, db))
+	return nil
 }
