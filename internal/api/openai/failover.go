@@ -58,8 +58,15 @@ func (ex *exec) run() {
 	ctx, cancel := context.WithTimeout(ex.r.Context(), m.Timeouts.Total.D())
 	defer cancel()
 	st := &loop{estimate: -1}
+	order := ex.route.Order(router.OrderInput{
+		Stream:       ex.rec.Stream,
+		Health:       ex.h.Health,
+		Prices:       ex.h.Prices,
+		PromptTokens: st.promptTokens(ex.body),
+		OutputTokens: outputTokens(ex.body),
+	})
 
-	for _, t := range ex.route.Order(ex.rec.Stream, ex.h.Health) {
+	for _, t := range order {
 		if ex.attempts >= m.Retry.MaxAttempts || ctx.Err() != nil {
 			break
 		}
@@ -82,11 +89,12 @@ func (ex *exec) run() {
 // tryTarget runs the key loop for one target.
 func (ex *exec) tryTarget(ctx context.Context, t router.Target, st *loop, force bool) result {
 	name := t.Upstream.Name()
+	if t.ContextWindow == 0 {
+		t.ContextWindow = ex.h.Prices.ContextWindow(name, t.Model) // synced, if known
+	}
 	if !force && t.ContextWindow > 0 {
-		if st.estimate < 0 {
-			st.estimate = estimateTokens(ex.body)
-		}
-		if st.estimate > t.ContextWindow || (st.tooSmall > 0 && t.ContextWindow <= st.tooSmall) {
+		est := st.promptTokens(ex.body)()
+		if est > t.ContextWindow || (st.tooSmall > 0 && t.ContextWindow <= st.tooSmall) {
 			ex.skip(t, skipContextWindow)
 			st.skipped = append(st.skipped, t)
 			return next
@@ -205,6 +213,28 @@ func (ex *exec) finalError(ctx context.Context, st *loop) {
 		}
 	}
 	ex.failUpstream(last)
+}
+
+// promptTokens returns a lazy, cached prompt-size estimate.
+func (st *loop) promptTokens(body []byte) func() int {
+	return func() int {
+		if st.estimate < 0 {
+			st.estimate = estimateTokens(body)
+		}
+		return st.estimate
+	}
+}
+
+// outputTokens is the requested completion limit, or a typical reply size.
+func outputTokens(body []byte) int {
+	n := gjson.GetBytes(body, "max_completion_tokens").Int()
+	if n == 0 {
+		n = gjson.GetBytes(body, "max_tokens").Int()
+	}
+	if n <= 0 || n > 1<<20 {
+		return 500
+	}
+	return int(n)
 }
 
 // estimateTokens guesses the prompt size: about 4 characters per token of

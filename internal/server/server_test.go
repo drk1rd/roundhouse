@@ -12,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tidwall/gjson"
 
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/config"
+	"github.com/drk1rd/roundhouse/internal/store/storetest"
 	"github.com/drk1rd/roundhouse/internal/usage"
 	fu "github.com/drk1rd/roundhouse/test/fakeupstream"
 )
@@ -47,6 +49,9 @@ func (c *captureSink) last(t *testing.T) *usage.Record {
 }
 
 type env struct {
+	srv     *Server
+	writer  *usage.Writer
+	db      *pgxpool.Pool
 	up      *fu.Server
 	gw      *httptest.Server
 	sink    *captureSink
@@ -71,6 +76,13 @@ func setup(t *testing.T) *env { return setupWith(t, defaultModels, "") }
 // are YAML appended to the base config (providers and virtual keys).
 func setupWith(t *testing.T, models, extra string) *env {
 	t.Helper()
+	return setupFull(t, models, extra, false)
+}
+
+// setupFull optionally adds a Postgres usage store (skipped without
+// ROUNDHOUSE_TEST_DATABASE_URL).
+func setupFull(t *testing.T, models, extra string, withDB bool) *env {
+	t.Helper()
 	if extra == "" {
 		extra = "reliability: { retry_backoff: 1ms }"
 	}
@@ -81,6 +93,7 @@ func setupWith(t *testing.T, models, extra string) *env {
 	yaml := `
 server:
   admin_token: ` + adminToken + `
+  metrics_token: ` + metricsToken + `
 ` + extra + `
 providers:
   primary:
@@ -106,13 +119,26 @@ virtual_keys:
 	}
 	sink := &captureSink{ch: make(chan struct{}, 100)}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv, err := New(cfg, log, sink)
+	opts := Options{Sink: sink}
+	if withDB {
+		opts.DB = storetest.DB(t)
+		w, err := usage.NewWriter(opts.DB, usage.WriterConfig{
+			QueueSize: 1000, BatchSize: 100, FlushInterval: 10 * time.Millisecond, SpillDir: t.TempDir(),
+		}, log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Start()
+		t.Cleanup(func() { w.Close(context.Background()) })
+		opts.Writer = w
+	}
+	srv, err := New(cfg, log, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	gw := httptest.NewServer(srv.Handler())
 	t.Cleanup(gw.Close)
-	return &env{up: up, gw: gw, sink: sink, key: key, limited: limited}
+	return &env{srv: srv, writer: opts.Writer, db: opts.DB, up: up, gw: gw, sink: sink, key: key, limited: limited}
 }
 
 func (e *env) post(t *testing.T, body string, hdr ...string) *http.Response {
@@ -166,6 +192,8 @@ func wantAPIError(t *testing.T, r *http.Response, status int, typ string) string
 	}
 	return b
 }
+
+const metricsToken = "c0ffee5d5c3712955042212316173ccf37be800a1d4b8b1b0d7d8c6d8ad1e8f8"
 
 const adminToken = "3b5d5c3712955042212316173ccf37be800a1d4b8b1b0d7d8c6d8ad1e8f8a0c1"
 

@@ -114,9 +114,23 @@ func (r *Router) Aliases() []string {
 // a target that was slow once gets measured again.
 const exploreRate = 0.05
 
+// Pricer estimates what a request would cost on a target.
+type Pricer interface {
+	Estimate(provider, model string, prompt, completion int) (float64, bool)
+}
+
+// OrderInput is what strategies may look at.
+type OrderInput struct {
+	Stream       bool
+	Health       *health.Registry
+	Prices       Pricer
+	PromptTokens func() int // estimated lazily; only lowest_cost needs it
+	OutputTokens int        // max_tokens, or a typical reply length
+}
+
 // Order returns the targets in the order to try them, per the strategy.
 // Failover always continues through the rest of the list.
-func (rt *Route) Order(stream bool, reg *health.Registry) []Target {
+func (rt *Route) Order(in OrderInput) []Target {
 	ts := append([]Target(nil), rt.Targets...)
 	if len(ts) < 2 {
 		return ts
@@ -125,9 +139,26 @@ func (rt *Route) Order(stream bool, reg *health.Registry) []Target {
 	case "weighted":
 		weightedShuffle(ts)
 	case "lowest_latency":
-		lowestLatency(ts, stream, reg)
+		lowestLatency(ts, in.Stream, in.Health)
+	case "lowest_cost":
+		lowestCost(ts, in)
 	}
 	return ts
+}
+
+// lowestCost orders by estimated cost for this request. Targets with no
+// known price go last, in config order.
+func lowestCost(ts []Target, in OrderInput) {
+	prompt := in.PromptTokens()
+	key := make([]float64, len(ts))
+	for i, t := range ts {
+		if c, ok := in.Prices.Estimate(t.Upstream.Name(), t.Model, prompt, in.OutputTokens); ok {
+			key[i] = -c // byKey sorts descending
+		} else {
+			key[i] = math.Inf(-1)
+		}
+	}
+	sort.Stable(byKey{ts, key})
 }
 
 // weightedShuffle orders targets randomly in proportion to weight

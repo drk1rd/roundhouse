@@ -47,6 +47,9 @@ type Server struct {
 	requests []Request
 	funcs    map[string]func(int) Step
 	calls    map[string]int
+
+	// Models, if set, is served at GET /models (a pricing catalogue).
+	Models string
 }
 
 // New starts a fake upstream.
@@ -100,6 +103,11 @@ func (s *Server) Requests() []Request {
 }
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, s.Models)
+		return
+	}
 	body, _ := io.ReadAll(r.Body)
 	model := gjson.GetBytes(body, "model").String()
 	s.mu.Lock()

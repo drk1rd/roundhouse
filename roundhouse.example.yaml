@@ -14,9 +14,31 @@ server:
   # Enables GET /admin/api/providers (key and circuit health). Omit to disable.
   # Generate with: openssl rand -hex 32
   admin_token: "${ROUNDHOUSE_ADMIN_TOKEN:-}"
+  # Enables GET /metrics for Prometheus (bearer token). Omit to disable.
+  metrics_token: "${ROUNDHOUSE_METRICS_TOKEN:-}"
 
 log:
   level: info                    # debug | info | warn | error
+
+# ---------------------------------------------------------------------------
+# Usage history. Every request is recorded with its key, tags, model,
+# provider, fallback chain, tokens, cost and timings. Without a database,
+# records go only to the log and to /metrics.
+# ---------------------------------------------------------------------------
+database:
+  url: "${DATABASE_URL:-}"       # postgres://user:pass@host:5432/roundhouse
+  max_conns: 10
+
+usage:
+  retention: 90d                 # raw request rows; hourly totals are kept forever
+  log_requests: true             # also log one line per request
+  # spill_dir: /var/lib/roundhouse/spill   # records wait here if Postgres is down
+  # queue_size: 10000
+  # batch_size: 1000
+  # flush_interval: 500ms
+
+pricing:
+  sync_interval: 6h              # refresh prices and context windows from OpenRouter
 
 # ---------------------------------------------------------------------------
 # Reliability: how failures are handled. All optional; these are the defaults.
@@ -56,6 +78,12 @@ providers:
     type: openai_compat
     base_url: https://api.openai.com/v1
     keys: [ "${OPENAI_API_KEY}" ]
+    # Prices (USD per million tokens) for providers without a synced
+    # catalogue. Used when the response doesn't report its own cost, and by
+    # the lowest_cost strategy.
+    prices:
+      gpt-5: { input: 1.25, output: 10, cached_input: 0.125 }
+      gpt-5-mini: { input: 0.25, output: 2, cached_input: 0.025 }
 
   gemini:                        # Gemini's OpenAI-compatible endpoint
     type: openai_compat
@@ -79,6 +107,7 @@ providers:
 #   fallback        in the order written (default)
 #   weighted        random, in proportion to each target's weight
 #   lowest_latency  fastest first (time to first token for streams)
+#   lowest_cost     cheapest first for this request (needs prices)
 # A target fails over to the next when it times out, returns 5xx (after one
 # retry), or the prompt is too long for it. Client mistakes (other 4xx) are
 # returned straight away.

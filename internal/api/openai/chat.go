@@ -19,6 +19,7 @@ import (
 
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/health"
+	"github.com/drk1rd/roundhouse/internal/pricing"
 	"github.com/drk1rd/roundhouse/internal/provider"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
@@ -41,6 +42,7 @@ var (
 type Handler struct {
 	Router       *router.Router
 	Health       *health.Registry
+	Prices       *pricing.Catalog
 	Sink         usage.Sink
 	Log          *slog.Logger
 	MaxBodyBytes int64
@@ -80,6 +82,7 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		VirtualKey:     info.Key.Name,
 		Tags:           info.Tags,
 		RequestedModel: model.Str,
+		Route:          route.Alias,
 		Stream:         gjson.GetBytes(body, "stream").Bool(),
 		ClientIP:       clientIP(r),
 		UserAgent:      r.UserAgent(),
@@ -89,7 +92,13 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		wantUsage: gjson.GetBytes(body, "stream_options.include_usage").Bool(),
 	}
 	ex.run()
+	rec.Calls = ex.attempts
 	rec.Latency = time.Since(start)
+	if rec.CostSource == "" && rec.Provider != "" && rec.PromptTokens+rec.CompletionTokens > 0 {
+		if c, ok := h.Prices.Cost(rec.Provider, rec.UpstreamModel, rec.PromptTokens, rec.CompletionTokens, rec.CachedTokens); ok {
+			rec.CostUSD, rec.CostSource = c, "catalog"
+		}
+	}
 	h.Sink.Record(rec)
 }
 

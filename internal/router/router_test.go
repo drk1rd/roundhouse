@@ -73,7 +73,7 @@ func TestWeightedOrder(t *testing.T) {
 	rt, _ := r.Resolve("w")
 	first := map[string]int{}
 	for range 4000 {
-		o := rt.Order(false, nil)
+		o := rt.Order(OrderInput{})
 		first[o[0].Model]++
 		if o[2].Model != "c" {
 			t.Fatal("weight 0 must always be last")
@@ -97,7 +97,7 @@ func TestLowestLatencyOrder(t *testing.T) {
 	// c is unmeasured, so it goes first to get measured.
 	counts := map[string]int{}
 	for range 1000 {
-		o := rt.Order(true, reg)
+		o := rt.Order(OrderInput{Stream: true, Health: reg})
 		counts[o[0].Model+o[1].Model+o[2].Model]++
 	}
 	if counts["cba"] < 900 {
@@ -106,10 +106,28 @@ func TestLowestLatencyOrder(t *testing.T) {
 	reg.Get("c", "c").Record(now, health.Success, false, true, 200*time.Millisecond, "")
 	counts = map[string]int{}
 	for range 1000 {
-		o := rt.Order(true, reg)
+		o := rt.Order(OrderInput{Stream: true, Health: reg})
 		counts[o[0].Model]++
 	}
 	if counts["b"] < 900 {
 		t.Fatalf("fastest should lead: %v", counts)
+	}
+}
+
+type prices map[string]float64
+
+func (p prices) Estimate(provider, model string, prompt, completion int) (float64, bool) {
+	v, ok := p[model]
+	return v * float64(prompt+completion), ok
+}
+
+func TestLowestCostOrder(t *testing.T) {
+	r, _ := New(map[string]config.Model{"c": {Strategy: "lowest_cost", Targets: []config.Target{
+		{Provider: "a", Model: "pricey"}, {Provider: "b", Model: "unknown"}, {Provider: "c", Model: "cheap"},
+	}}}, ups())
+	rt, _ := r.Resolve("c")
+	o := rt.Order(OrderInput{Prices: prices{"pricey": 3, "cheap": 1}, PromptTokens: func() int { return 100 }, OutputTokens: 10})
+	if got := o[0].Model + "," + o[1].Model + "," + o[2].Model; got != "cheap,pricey,unknown" {
+		t.Fatalf("order = %s", got)
 	}
 }

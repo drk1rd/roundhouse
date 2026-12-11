@@ -2,7 +2,8 @@
 
 > Name: **Roundhouse** (module `github.com/drk1rd/roundhouse`, image `ghcr.io/drk1rd/roundhouse`, CLI `roundhouse` / `rh`, env prefix `ROUNDHOUSE_`). A rail roundhouse is the hub where every engine comes home; its turntable sends engines out on any track.
 > Goal: a self-hostable orchestrator that any organization or person can run. Put in any number of provider keys, route any model name to any provider with fallbacks, give each application its own key, and track usage, cost and fallbacks per application.
-> Status: M0 and M1 done. Next: M2 (usage history).
+> Status: M0, M1 and M2 done. Next: M3 (keys in the database, limits, budgets).
+> M2 notes: schema migrations use a small embedded migrator instead of goose, and queries are hand-written with pgx instead of sqlc. Both cut dependencies; either can be adopted later. Rollups are updated in the same transaction as each batch insert, not by a background job.
 
 ## 1. Goals
 

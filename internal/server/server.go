@@ -15,15 +15,21 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/drk1rd/roundhouse/internal/admin"
 	"github.com/drk1rd/roundhouse/internal/api/openai"
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/keys"
+	"github.com/drk1rd/roundhouse/internal/metrics"
+	"github.com/drk1rd/roundhouse/internal/pricing"
 	"github.com/drk1rd/roundhouse/internal/provider/openaicompat"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
+	"github.com/drk1rd/roundhouse/internal/store"
 	"github.com/drk1rd/roundhouse/internal/usage"
 	"github.com/drk1rd/roundhouse/internal/version"
 )
@@ -36,11 +42,21 @@ type Server struct {
 	api      *openai.Handler
 	pools    map[string]*keys.Pool
 	health   *health.Registry
+	prices   *pricing.Catalog
+	metrics  *metrics.Metrics
+	db       *pgxpool.Pool
 	draining atomic.Bool
 }
 
+// Options are the parts built outside the server.
+type Options struct {
+	DB     *pgxpool.Pool // nil: no usage history
+	Writer *usage.Writer // stores usage records; nil without a DB
+	Sink   usage.Sink    // an extra sink (tests)
+}
+
 // New builds a Server from validated config.
-func New(cfg *config.Config, log *slog.Logger, sink usage.Sink) (*Server, error) {
+func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 	rel := cfg.Reliability
 	kc := rel.KeyCooldown
 	policy := keys.Policy{
@@ -67,18 +83,79 @@ func New(cfg *config.Config, log *slog.Logger, sink usage.Sink) (*Server, error)
 	if err != nil {
 		return nil, err
 	}
+
+	static := map[string]map[string]pricing.Price{}
+	for name, p := range cfg.Providers {
+		for model, pr := range p.Prices {
+			if static[name] == nil {
+				static[name] = map[string]pricing.Price{}
+			}
+			static[name][model] = pricing.Price{Input: pr.Input / 1e6, Output: pr.Output / 1e6, CachedInput: pr.CachedInput / 1e6}
+		}
+	}
+	prices := pricing.New(static, log)
+
+	m := metrics.New()
+	m.WatchState(pools, reg)
+	sinks := usage.Multi{m}
+	if *cfg.Usage.LogRequests {
+		sinks = append(sinks, usage.LogSink{Log: log})
+	}
+	if opts.Writer != nil {
+		sinks = append(sinks, opts.Writer)
+		m.WatchWriter(opts.Writer)
+	}
+	if opts.Sink != nil {
+		sinks = append(sinks, opts.Sink)
+	}
+
 	return &Server{
-		cfg:    cfg,
-		log:    log,
-		keys:   auth.NewStore(cfg.VirtualKeys),
-		pools:  pools,
-		health: reg,
+		cfg:     cfg,
+		log:     log,
+		keys:    auth.NewStore(cfg.VirtualKeys),
+		pools:   pools,
+		health:  reg,
+		prices:  prices,
+		metrics: m,
+		db:      opts.DB,
 		api: &openai.Handler{
-			Router: rt, Health: reg, Sink: sink, Log: log,
+			Router: rt, Health: reg, Prices: prices, Sink: sinks, Log: log,
 			MaxBodyBytes: cfg.Server.MaxBodyBytes, RetryBackoff: rel.RetryBackoff.D(),
 		},
 	}, nil
 }
+
+// Start runs background jobs (price sync, partition maintenance) until ctx
+// ends.
+func (s *Server) Start(ctx context.Context) {
+	var sources []pricing.Source
+	for name, p := range s.cfg.Providers {
+		if p.PricingSync == "openrouter" {
+			sources = append(sources, pricing.Source{Provider: name, URL: p.BaseURL + "/models"})
+		}
+	}
+	go s.prices.Run(ctx, sources, s.cfg.Pricing.SyncInterval.D(), &http.Client{Timeout: 30 * time.Second})
+
+	if s.db != nil {
+		go func() {
+			t := time.NewTicker(time.Hour)
+			defer t.Stop()
+			for { // the first run happens at startup, after migrations
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+				if err := store.Maintain(ctx, s.db, time.Now(), s.cfg.Usage.Retention.D(), s.log); err != nil && ctx.Err() == nil {
+					s.log.Error("partition maintenance failed", "err", err)
+				}
+			}
+		}()
+	}
+}
+
+// Prices exposes the catalogue (for tests and the admin API).
+func (s *Server) Prices() *pricing.Catalog { return s.prices }
 
 // Handler returns the root handler.
 func (s *Server) Handler() http.Handler {
@@ -89,6 +166,17 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/v1/models", s.authed(method(http.MethodGet, s.api.Models)))
 	if !s.cfg.Server.AdminToken.Empty() {
 		mux.Handle("/admin/api/providers", s.admin(method(http.MethodGet, s.providersStatus)))
+		if s.db != nil {
+			(&admin.Handler{DB: s.db, Log: s.log}).Register(mux, s.admin)
+		} else {
+			mux.Handle("/admin/api/usage", s.admin(http.HandlerFunc(noDB)))
+			mux.Handle("/admin/api/usage/", s.admin(http.HandlerFunc(noDB)))
+			mux.Handle("/admin/api/requests", s.admin(http.HandlerFunc(noDB)))
+			mux.Handle("/admin/api/requests/", s.admin(http.HandlerFunc(noDB)))
+		}
+	}
+	if !s.cfg.Server.MetricsToken.Empty() {
+		mux.Handle("/metrics", s.bearer(s.cfg.Server.MetricsToken.Reveal(), "metrics", s.metrics.Handler()))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, apierr.New(http.StatusNotFound, apierr.TypeNotFound, "unknown_url",
@@ -123,12 +211,24 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version.Version})
 }
 
-func (s *Server) readyz(w http.ResponseWriter, _ *http.Request) {
+// readyz reports ready unless draining. The database state is shown but
+// doesn't make the gateway unready: requests still work while it is down,
+// and usage spills to disk until it is back.
+func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	if s.draining.Load() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "draining"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	out := map[string]string{"status": "ready", "database": "not_configured"}
+	if s.db != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		out["database"] = "ok"
+		if err := s.db.Ping(ctx); err != nil {
+			out["database"] = "unreachable"
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // requestID gives every request a fresh UUIDv7. A client's own X-Request-Id
@@ -163,16 +263,26 @@ func (s *Server) authed(next http.Handler) http.Handler {
 
 // admin requires the admin token as a Bearer token.
 func (s *Server) admin(next http.Handler) http.Handler {
-	want := sha256.Sum256([]byte(s.cfg.Server.AdminToken.Reveal()))
+	return s.bearer(s.cfg.Server.AdminToken.Reveal(), "admin", next)
+}
+
+// bearer requires a fixed token, compared in constant time.
+func (s *Server) bearer(token, what string, next http.Handler) http.Handler {
+	want := sha256.Sum256([]byte(token))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scheme, tok, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		got := sha256.Sum256([]byte(tok))
 		if !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-			apierr.Write(w, apierr.Unauthorized("Invalid admin token."))
+			apierr.Write(w, apierr.Unauthorized("Invalid "+what+" token."))
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func noDB(w http.ResponseWriter, _ *http.Request) {
+	apierr.Write(w, apierr.New(http.StatusServiceUnavailable, apierr.TypeServer, "no_database",
+		"Usage history needs database.url in the config."))
 }
 
 // providersStatus shows every provider key's state and every target's

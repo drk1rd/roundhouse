@@ -1,11 +1,12 @@
-# Run Roundhouse with Docker Compose (also works as a Coolify "Docker Compose"
-# resource).
+# Run Roundhouse with Postgres using Docker Compose (also works as a Coolify
+# "Docker Compose" resource).
 #
 #   cp roundhouse.example.yaml deploy/roundhouse.yaml   # then edit it
 #   cp deploy/.env.example deploy/.env                   # then fill it in
 #   docker compose -f deploy/docker-compose.yml up -d
 #
-# Postgres (usage history) joins this file in milestone M2.
+# Both volumes hold data you want to keep: pgdata is the usage history, and
+# rhdata holds usage records waiting for Postgres if it was ever unavailable.
 
 services:
   roundhouse:
@@ -15,12 +16,37 @@ services:
     image: ghcr.io/drk1rd/roundhouse:latest
     restart: unless-stopped
     env_file: .env
+    environment:
+      DATABASE_URL: postgres://roundhouse:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/roundhouse?sslmode=disable
     ports:
       - "8080:8080"
     volumes:
       - ./roundhouse.yaml:/etc/roundhouse/roundhouse.yaml:ro
+      - rhdata:/var/lib/roundhouse
+    depends_on:
+      postgres:
+        condition: service_healthy
     read_only: true
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
-    stop_grace_period: 70s   # longer than server.shutdown_timeout
+    stop_grace_period: 90s   # longer than server.shutdown_timeout + usage flush
+
+  postgres:
+    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: roundhouse
+      POSTGRES_DB: roundhouse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U roundhouse -d roundhouse"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
+  rhdata:

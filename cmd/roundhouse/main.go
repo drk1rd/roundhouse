@@ -20,9 +20,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/server"
+	"github.com/drk1rd/roundhouse/internal/store"
 	"github.com/drk1rd/roundhouse/internal/usage"
 	"github.com/drk1rd/roundhouse/internal/version"
 )
@@ -160,15 +163,41 @@ func serve(args []string, stderr io.Writer) int {
 	_ = level.UnmarshalText([]byte(cfg.Log.Level))
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 
-	srv, err := server.New(cfg, log, usage.LogSink{Log: log})
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var opts server.Options
+	if url := cfg.Database.URL.Reveal(); url != "" {
+		db, err := store.Connect(ctx, url, cfg.Database.MaxConns)
+		if err != nil {
+			log.Error("startup failed", "err", err)
+			return 1
+		}
+		defer db.Close()
+		u := cfg.Usage
+		w, err := usage.NewWriter(db, usage.WriterConfig{
+			QueueSize: u.QueueSize, BatchSize: u.BatchSize,
+			FlushInterval: u.FlushInterval.D(), SpillDir: u.SpillDir,
+		}, log)
+		if err != nil {
+			log.Error("startup failed", "err", err)
+			return 1
+		}
+		opts.DB, opts.Writer = db, w
+		// The gateway serves traffic even if the database is down at boot:
+		// usage queues, then spills to disk, until migrations succeed.
+		go startUsage(ctx, db, w, u.Retention.D(), log)
+	} else {
+		log.Warn("database.url not set: usage history is not stored (logs and metrics only)")
+	}
+
+	srv, err := server.New(cfg, log, opts)
 	if err != nil {
 		log.Error("startup failed", "err", err)
 		return 1
 	}
+	srv.Start(ctx)
 	hs := server.NewHTTPServer(cfg.Server.Listen, srv.Handler(), log)
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
@@ -190,6 +219,36 @@ func serve(args []string, stderr io.Writer) int {
 		log.Warn("shutdown did not finish cleanly", "err", err)
 		_ = hs.Close()
 	}
+	if opts.Writer != nil {
+		wctx, wcancel := context.WithTimeout(context.Background(), 15*time.Second)
+		opts.Writer.Close(wctx)
+		wcancel()
+	}
 	log.Info("stopped")
 	return 0
+}
+
+// startUsage migrates the database (retrying until it is reachable), runs
+// partition maintenance once, then starts the usage writer.
+func startUsage(ctx context.Context, db *pgxpool.Pool, w *usage.Writer, retention time.Duration, log *slog.Logger) {
+	for attempt := 0; ; attempt++ {
+		err := store.Migrate(ctx, db, log)
+		if err == nil {
+			err = store.Maintain(ctx, db, time.Now(), retention, log)
+		}
+		if err == nil {
+			w.Start()
+			log.Info("usage history enabled")
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		log.Error("database not ready; usage is queued and spilled to disk until it is", "err", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(min(time.Duration(attempt+1)*5*time.Second, time.Minute)):
+		}
+	}
 }

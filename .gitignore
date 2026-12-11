@@ -16,3 +16,6 @@
 .idea/
 .vscode/
 .DS_Store
+
+# Local spill files (usage records waiting for Postgres)
+/data/

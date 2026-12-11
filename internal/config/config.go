@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,43 @@ type Config struct {
 	Models      map[string]Model    `yaml:"models"`
 	VirtualKeys []VirtualKey        `yaml:"virtual_keys"`
 	Reliability Reliability         `yaml:"reliability"`
+	Database    Database            `yaml:"database"`
+	Usage       Usage               `yaml:"usage"`
+	Pricing     Pricing             `yaml:"pricing"`
+}
+
+// Database is the Postgres connection for usage history. Optional: without
+// it, usage goes only to logs and metrics.
+type Database struct {
+	URL      secret.Secret `yaml:"url"`
+	MaxConns int32         `yaml:"max_conns"`
+}
+
+// Usage tunes how request records are stored.
+type Usage struct {
+	// SpillDir holds records that couldn't be written to Postgres yet.
+	// Defaults to $ROUNDHOUSE_DATA_DIR/spill, else ./data/spill.
+	SpillDir      string   `yaml:"spill_dir"`
+	QueueSize     int      `yaml:"queue_size"`
+	BatchSize     int      `yaml:"batch_size"`
+	FlushInterval Duration `yaml:"flush_interval"`
+	// Retention keeps raw request rows this long (e.g. 90d); 0 = forever.
+	// Hourly rollups are always kept.
+	Retention Duration `yaml:"retention"`
+	// LogRequests writes one log line per request. Default true.
+	LogRequests *bool `yaml:"log_requests"`
+}
+
+// Pricing tunes the price catalogue.
+type Pricing struct {
+	SyncInterval Duration `yaml:"sync_interval"`
+}
+
+// ModelPrice is a price in USD per million tokens.
+type ModelPrice struct {
+	Input       float64 `yaml:"input"`
+	Output      float64 `yaml:"output"`
+	CachedInput float64 `yaml:"cached_input"`
 }
 
 // Reliability tunes failover behaviour shared by all models.
@@ -64,6 +102,9 @@ type Server struct {
 	TrustRequestID bool `yaml:"trust_request_id"`
 	// AdminToken enables /admin/api. Leave unset to disable it.
 	AdminToken secret.Secret `yaml:"admin_token"`
+	// MetricsToken enables /metrics (Prometheus, bearer auth). Leave unset
+	// to disable it.
+	MetricsToken secret.Secret `yaml:"metrics_token"`
 }
 
 // Log holds logging settings.
@@ -78,6 +119,12 @@ type Provider struct {
 	Keys     []ProviderKey     `yaml:"keys"`
 	Headers  map[string]string `yaml:"headers"`
 	Timeouts ProviderTimeouts  `yaml:"timeouts"`
+	// PricingSync loads prices and context windows from the provider:
+	// "openrouter" or "none". Default: openrouter for openrouter.ai URLs.
+	PricingSync string `yaml:"pricing_sync"`
+	// Prices are fixed prices per million tokens, by upstream model name.
+	// They override synced prices.
+	Prices map[string]ModelPrice `yaml:"prices"`
 }
 
 // ProviderTimeouts are transport-level limits.
@@ -111,7 +158,7 @@ func (k *ProviderKey) UnmarshalYAML(n *yaml.Node) error {
 
 // Model is a client-facing alias and the targets that can serve it.
 type Model struct {
-	Strategy string        `yaml:"strategy"` // fallback | weighted | lowest_latency
+	Strategy string        `yaml:"strategy"` // fallback | weighted | lowest_latency | lowest_cost
 	Targets  []Target      `yaml:"targets"`
 	Retry    Retry         `yaml:"retry"`
 	Timeouts ModelTimeouts `yaml:"timeouts"`
@@ -154,8 +201,15 @@ type VirtualKey struct {
 // Duration is a time.Duration written as "30s" in YAML.
 type Duration time.Duration
 
-// UnmarshalYAML parses Go duration strings.
+// UnmarshalYAML parses Go duration strings, plus whole days ("90d").
 func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
+	if days, ok := strings.CutSuffix(n.Value, "d"); ok {
+		var v int
+		if _, err := fmt.Sscanf(days, "%d", &v); err == nil && v >= 0 && fmt.Sprint(v) == days {
+			*d = Duration(time.Duration(v) * 24 * time.Hour)
+			return nil
+		}
+	}
 	v, err := time.ParseDuration(n.Value)
 	if err != nil {
 		return fmt.Errorf("line %d: invalid duration %q", n.Line, n.Value)
@@ -230,6 +284,29 @@ func (c *Config) applyDefaults() {
 	if c.Log.Level == "" {
 		c.Log.Level = "info"
 	}
+	u := &c.Usage
+	if u.SpillDir == "" {
+		dir := os.Getenv("ROUNDHOUSE_DATA_DIR")
+		if dir == "" {
+			dir = "data"
+		}
+		u.SpillDir = filepath.Join(dir, "spill")
+	}
+	if u.QueueSize == 0 {
+		u.QueueSize = 10000
+	}
+	if u.BatchSize == 0 {
+		u.BatchSize = 1000
+	}
+	setDur(&u.FlushInterval, 500*time.Millisecond)
+	if u.LogRequests == nil {
+		t := true
+		u.LogRequests = &t
+	}
+	setDur(&c.Pricing.SyncInterval, 6*time.Hour)
+	if c.Database.MaxConns == 0 {
+		c.Database.MaxConns = 10
+	}
 	r := &c.Reliability
 	if r.RetryBackoff == 0 {
 		r.RetryBackoff = Duration(DefaultRetryBackoff)
@@ -258,6 +335,12 @@ func (c *Config) applyDefaults() {
 			p.Timeouts.Connect = Duration(DefaultConnectTimeout)
 		}
 		p.BaseURL = strings.TrimRight(p.BaseURL, "/")
+		if p.PricingSync == "" {
+			p.PricingSync = "none"
+			if u, err := url.Parse(p.BaseURL); err == nil && (u.Host == "openrouter.ai" || strings.HasSuffix(u.Host, ".openrouter.ai")) {
+				p.PricingSync = "openrouter"
+			}
+		}
 		for i := range p.Keys {
 			if p.Keys[i].Label == "" {
 				p.Keys[i].Label = fmt.Sprintf("%s#%d", name, i+1)
@@ -299,16 +382,34 @@ func (c *Config) Validate() error {
 	if c.Server.MaxBodyBytes < 0 {
 		add("server.max_body_bytes: must be positive")
 	}
-	if t := c.Server.AdminToken.Reveal(); t != "" {
+	checkToken := func(field string, s secret.Secret) {
+		t := s.Reveal()
+		if t == "" {
+			return
+		}
 		if len(t) < 32 {
-			add("server.admin_token: must be at least 32 characters (try: openssl rand -hex 32)")
+			add("%s: must be at least 32 characters (try: openssl rand -hex 32)", field)
 		}
 		for _, weak := range []string{"changeme", "change-me", "admin", "secret", "password", "internal-secret"} {
 			if strings.Contains(strings.ToLower(t), weak) {
-				add("server.admin_token: looks like a placeholder; generate a random one")
+				add("%s: looks like a placeholder; generate a random one", field)
 				break
 			}
 		}
+	}
+	checkToken("server.admin_token", c.Server.AdminToken)
+	checkToken("server.metrics_token", c.Server.MetricsToken)
+	if !c.Server.AdminToken.Empty() && c.Server.AdminToken == c.Server.MetricsToken {
+		add("server.metrics_token: must differ from admin_token")
+	}
+	if u := c.Database.URL.Reveal(); u != "" && !strings.HasPrefix(u, "postgres://") && !strings.HasPrefix(u, "postgresql://") {
+		add("database.url: must start with postgres:// or postgresql://")
+	}
+	if c.Usage.QueueSize < 1 || c.Usage.BatchSize < 1 {
+		add("usage.queue_size and usage.batch_size: must be positive")
+	}
+	if c.Pricing.SyncInterval.D() < time.Minute {
+		add("pricing.sync_interval: must be at least 1m")
 	}
 	cb := c.Reliability.CircuitBreaker
 	if cb.FailureRate <= 0 || cb.FailureRate > 1 {
@@ -349,6 +450,14 @@ func (c *Config) Validate() error {
 			}
 			labels[k.Label] = true
 		}
+		if p.PricingSync != "openrouter" && p.PricingSync != "none" {
+			add("%s.pricing_sync: must be openrouter or none", where)
+		}
+		for m, pr := range p.Prices {
+			if pr.Input < 0 || pr.Output < 0 || pr.CachedInput < 0 {
+				add("%s.prices[%q]: prices must not be negative", where, m)
+			}
+		}
 		for h := range p.Headers {
 			if strings.EqualFold(h, "Authorization") {
 				add("%s.headers: set credentials in keys, not headers", where)
@@ -366,11 +475,9 @@ func (c *Config) Validate() error {
 			add("%s: a wildcard alias may only have one trailing '*'", where)
 		}
 		switch m.Strategy {
-		case "fallback", "weighted", "lowest_latency":
-		case "lowest_cost":
-			add("%s.strategy: lowest_cost needs the pricing catalogue (milestone M2); use fallback, weighted or lowest_latency", where)
+		case "fallback", "weighted", "lowest_latency", "lowest_cost":
 		default:
-			add("%s.strategy: %q is unknown (use fallback, weighted or lowest_latency)", where, m.Strategy)
+			add("%s.strategy: %q is unknown (use fallback, weighted, lowest_latency or lowest_cost)", where, m.Strategy)
 		}
 		if len(m.Targets) == 0 {
 			add("%s.targets: at least one target is required", where)

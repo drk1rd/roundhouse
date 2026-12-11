@@ -9,11 +9,11 @@ and route any model name to any provider, with automatic failover.
 > In a railway roundhouse, every engine comes home to one central building,
 > and its turntable sends each one out on whichever track it needs.
 
-> **Status: early development (milestone M1).** The core proxy works: routing
-> strategies, streaming, failover across keys, models and providers, key
-> cooldowns, circuit breakers and per-application keys. Usage history in
-> Postgres, cost tracking, budgets and the dashboard are next.
-> See [the plan](docs/PLAN.md).
+> **Status: early development (milestone M2).** Routing strategies,
+> streaming, failover across keys, models and providers, circuit breakers,
+> per-application keys, usage history in Postgres, cost tracking and
+> Prometheus metrics all work. Budgets, rate limits and the dashboard are
+> next. See [the plan](docs/PLAN.md).
 
 ## Why
 
@@ -145,6 +145,44 @@ chunk is passed on only if the client asked for it.
 
 Each request also has an attempt budget (`retry.max_attempts`).
 
+## Usage history and cost
+
+Set `database.url` and every request is stored in Postgres with:
+- its key and tags
+- the requested model, and the provider, model and key that served it
+- the full attempt chain, including skipped targets and why
+- status, tokens (prompt, completion, cached, reasoning) and cost
+- latency and time to first token
+
+Raw rows are partitioned by month and kept for `usage.retention`. Hourly
+totals are kept forever, so reports over years stay fast.
+
+- **Storage never slows down requests.** Records are written in batches in
+  the background.
+- **Usage is not lost when Postgres has problems.** If the database is slow
+  or down (even at startup), records go to a spill file on disk and are
+  written once it is back. Replays are idempotent, so nothing is counted
+  twice.
+- **Cost:**
+  - The provider's own figure is used when it reports one (OpenRouter's `usage.cost`).
+  - Otherwise the price catalogue is used. It is synced from OpenRouter's
+    `/models` every 6 hours (prices and context windows), plus any `prices`
+    you set per provider.
+  - The catalogue also powers the `lowest_cost` strategy.
+
+Ask the admin API who used what:
+
+```bash
+# Spend and tokens per application and provider, last 7 days
+curl -H "Authorization: Bearer $ADMIN" "localhost:8080/admin/api/usage?group_by=key,provider"
+# Daily cost per model for one app
+curl -H "Authorization: Bearer $ADMIN" "localhost:8080/admin/api/usage?group_by=day,model&key=billing-service&from=2026-12-01"
+# Spend per team (from tags)
+curl -H "Authorization: Bearer $ADMIN" "localhost:8080/admin/api/usage/tags?tag=team"
+# Recent requests that needed a fallback, with their attempt chains
+curl -H "Authorization: Bearer $ADMIN" "localhost:8080/admin/api/requests?fallback=true&limit=20"
+```
+
 ## API
 
 | Endpoint | |
@@ -152,7 +190,14 @@ Each request also has an attempt budget (`retry.max_attempts`).
 | `POST /v1/chat/completions` | Streaming and non-streaming; unknown fields pass through untouched |
 | `GET /v1/models` | The model names this key may use |
 | `GET /healthz`, `GET /readyz` | Liveness and readiness (readiness turns off while draining) |
-| `GET /admin/api/providers` | Every key's state (healthy/cooling/dead), in-flight count and last error, plus every target's circuit state and latency. Needs `server.admin_token`. |
+| `GET /admin/api/providers` | Every key's state (healthy/cooling/dead), in-flight count and last error, plus every target's circuit state and latency |
+| `GET /admin/api/usage` | Totals: requests, errors, fallbacks, tokens, cost, average latency and TTFT. `group_by` any of `key,model,provider,upstream_model,hour,day`; filter with `key`, `model`, `provider`, `from`, `to` |
+| `GET /admin/api/usage/tags?tag=team` | Totals per tag value (add `group_by=key` to split by application) |
+| `GET /admin/api/requests` | Request log, newest first. Filters: `key`, `model`, `provider`, `status`, `error_class`, `tag=k:v`, `fallback=true`, `since`, `before`; page with `next_before` |
+| `GET /admin/api/requests/{id}` | One request with its full attempt chain (the id is the `X-Request-Id` response header) |
+| `GET /metrics` | Prometheus metrics (needs `server.metrics_token`): requests, tokens, cost, latency and TTFT histograms, attempts by result, key and circuit state, usage queue and spill counters |
+
+The admin endpoints need `server.admin_token`; the usage endpoints also need a database.
 
 Request headers:
 - `Authorization: Bearer rh-live_...` (or `x-api-key`)
@@ -179,6 +224,9 @@ Errors always use the OpenAI shape: `{"error":{"message","type","param","code"}}
 
 ```bash
 go test -race ./...
+# Database tests run when this points at a throwaway Postgres (each test
+# uses its own schema):
+export ROUNDHOUSE_TEST_DATABASE_URL=postgres://postgres:test@localhost:5432/roundhouse?sslmode=disable
 go test ./internal/sse -run='^$' -fuzz=FuzzReader -fuzztime=30s
 ```
 

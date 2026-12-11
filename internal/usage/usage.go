@@ -41,10 +41,12 @@ type Record struct {
 	VirtualKey     string
 	Tags           map[string]string
 	RequestedModel string
+	Route          string // the alias that matched, e.g. "smart" or "openrouter/*"
 	Provider       string
 	UpstreamModel  string
 	ProviderKey    string
-	Attempts       []Attempt
+	Attempts       []Attempt // every attempt and skipped target, in order
+	Calls          int       // upstream calls actually made
 
 	Status       Status
 	HTTPStatus   int
@@ -67,9 +69,22 @@ type Record struct {
 	UserAgent string
 }
 
+// FellBack reports whether the request needed anything other than its
+// first choice: a skipped target, a second key or a retry.
+func (r *Record) FellBack() bool { return len(r.Attempts) > 1 }
+
 // Sink receives finished records. Record must not block.
 type Sink interface {
 	Record(*Record)
+}
+
+// Multi sends each record to several sinks.
+type Multi []Sink
+
+func (m Multi) Record(r *Record) {
+	for _, s := range m {
+		s.Record(r)
+	}
 }
 
 // LogSink writes each record as one structured log line.
@@ -86,7 +101,7 @@ func (s LogSink) Record(r *Record) {
 		slog.String("status", string(r.Status)),
 		slog.Int("http_status", r.HTTPStatus),
 		slog.Bool("stream", r.Stream),
-		slog.Int("attempts", len(r.Attempts)),
+		slog.Int("attempts", r.Calls),
 		slog.Any("attempt_chain", r.Attempts),
 		slog.Float64("latency_ms", ms(r.Latency)),
 		slog.Int64("prompt_tokens", r.PromptTokens),

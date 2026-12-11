@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 const hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -91,7 +92,7 @@ providers:
     headers: { Authorization: "Bearer x" }
 models:
   "a*b":
-    strategy: lowest_cost
+    strategy: cheapest
     targets: [ { provider: nope, model: "", weight: -1 } ]
 virtual_keys:
   - name: a
@@ -106,7 +107,7 @@ virtual_keys:
 	for _, want := range []string{
 		"not supported yet", "query string", "at least one key", "credentials in keys",
 		"one trailing", "unknown provider", "model: required", "64 hex", "duplicate \"a\"",
-		"lowest_cost needs", "weight: must be",
+		"is unknown", "weight: must be",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("missing %q in:\n%v", want, err)
@@ -144,5 +145,19 @@ func TestAdminTokenValidation(t *testing.T) {
 		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
 			t.Errorf("%q: want %q, got %v", tok, want, err)
 		}
+	}
+}
+
+func TestDaysDurationAndUsageDefaults(t *testing.T) {
+	cfg := base + "\nusage: { retention: 90d }\n"
+	c, err := Parse([]byte(cfg), env(map[string]string{"OR_KEY_1": "a", "OR_KEY_2": "b"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Usage.Retention.D() != 90*24*time.Hour || c.Usage.BatchSize != 1000 || !*c.Usage.LogRequests {
+		t.Fatalf("usage = %+v", c.Usage)
+	}
+	if c.Providers["openrouter"].PricingSync != "openrouter" {
+		t.Fatal("openrouter.ai should sync pricing by default")
 	}
 }
