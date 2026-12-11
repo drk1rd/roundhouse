@@ -1,6 +1,6 @@
 # Roundhouse
 
-A self-hosted gateway for every LLM call your organization makes.
+A self-hosted gateway for every LLM call your applications make.
 
 [![CI](https://github.com/drk1rd/roundhouse/actions/workflows/ci.yml/badge.svg)](https://github.com/drk1rd/roundhouse/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/drk1rd/roundhouse?sort=semver)](https://github.com/drk1rd/roundhouse/releases)
