@@ -22,6 +22,7 @@ type ProviderSpec struct {
 	BaseURL     string            `json:"base_url,omitempty"`
 	Headers     map[string]string `json:"headers,omitempty"`
 	Region      string            `json:"region,omitempty"`
+	Project     string            `json:"project,omitempty"`   // vertex
 	AuthMode    string            `json:"auth_mode,omitempty"` // bedrock: iam_role | env | profile | static
 	AuthProfile string            `json:"auth_profile,omitempty"`
 	APIVersion  string            `json:"api_version,omitempty"`
@@ -232,7 +233,7 @@ func (s *Store) Load(ctx context.Context, q Querier) (map[string]config.Provider
 // ToConfig converts a provider spec (without keys).
 func ToConfig(p ProviderSpec) config.Provider {
 	cp := config.Provider{
-		Type: p.Type, BaseURL: p.BaseURL, Headers: p.Headers, Region: p.Region,
+		Type: p.Type, BaseURL: p.BaseURL, Headers: p.Headers, Region: p.Region, Project: p.Project,
 		APIVersion: p.APIVersion, MaxTokens: p.MaxTokens, PricingSync: p.PricingSync,
 		Auth: config.BedrockAuth{Mode: p.AuthMode, Profile: p.AuthProfile},
 	}

@@ -57,6 +57,9 @@ func (s *Server) build(ctx context.Context, providers map[string]config.Provider
 		if p.Type == "bedrock" {
 			labels = []string{name + "-aws"} // one set of AWS credentials
 		}
+		if p.Type == "vertex" && len(p.Keys) == 0 {
+			labels = []string{name + "-default-credentials"}
+		}
 		pool := keys.NewPool(name, labels, s.keyPolicy, s.log)
 		pool.OnChange = s.onKeyEvent
 		var up router.Upstream

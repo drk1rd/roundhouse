@@ -540,7 +540,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 // specOf describes a config-file provider (without secrets).
 func specOf(p config.Provider) catalog.ProviderSpec {
 	sp := catalog.ProviderSpec{
-		Type: p.Type, BaseURL: p.BaseURL, Headers: p.Headers, Region: p.Region, AuthMode: p.Auth.Mode,
+		Type: p.Type, BaseURL: p.BaseURL, Headers: p.Headers, Region: p.Region, Project: p.Project, AuthMode: p.Auth.Mode,
 		AuthProfile: p.Auth.Profile, APIVersion: p.APIVersion, MaxTokens: p.MaxTokens, PricingSync: p.PricingSync,
 	}
 	if len(p.Prices) > 0 {

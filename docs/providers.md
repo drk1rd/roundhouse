@@ -1,15 +1,16 @@
 # Providers
 
-Every provider has one of four types. Any client format can be served by any
+Every provider has one of five types. Any client format can be served by any
 provider type, so one model name can fail over from Anthropic to Bedrock to
 OpenRouter. The client always gets the format it asked for.
 
 | Type | Covers |
 |---|---|
-| `openai_compat` | Anything with an OpenAI-compatible API: OpenAI, OpenRouter, Gemini, Groq, Together, Fireworks, DeepSeek, Mistral, xAI, Cerebras, vLLM, Ollama, LM Studio and others |
+| `openai_compat` | Anything with an OpenAI-compatible API: OpenAI, OpenRouter, Gemini, Groq, Together, Fireworks, DeepSeek, Mistral, Cohere, xAI, Cerebras, Perplexity, Hugging Face, vLLM, Ollama, LM Studio and others |
 | `anthropic` | The Anthropic API |
 | `azure_openai` | Azure OpenAI deployments |
 | `bedrock` | Amazon Bedrock through the Converse API |
+| `vertex` | Google Vertex AI (Gemini and the partner models it serves), with Google credentials |
 
 ## OpenAI-compatible
 
@@ -99,6 +100,35 @@ providers:
 - `base_url` can point at a VPC endpoint.
 - Bedrock prices are not in the synced catalogue, so set `prices` to record
   costs.
+
+## Google Vertex AI
+
+```yaml
+providers:
+  vertex:
+    type: vertex
+    project: my-gcp-project
+    region: us-central1          # or global
+    keys:                        # service-account JSON keys; omit to use default credentials
+      - { label: gateway-sa, value: "${VERTEX_SA_JSON}" }
+```
+
+Roundhouse uses Vertex AI's OpenAI-compatible endpoint, so chat requests
+(and anything that translates to chat) work with model ids such as
+`google/gemini-2.5-pro`. Each key is a service account's JSON key; it is
+exchanged for an access token, which is reused until it expires. Several
+service accounts spread load and fail over like several API keys. With no
+keys, the machine's Google credentials are used: workload identity on GKE,
+the metadata server on Compute Engine and Cloud Run, or
+`GOOGLE_APPLICATION_CREDENTIALS`. `base_url` is set from the project and
+region; give it only to use another endpoint.
+
+## Other presets in the console
+
+The console's **Add provider** list fills in the address for OpenAI,
+Anthropic, OpenRouter, Gemini, Groq, Mistral, DeepSeek, Together, xAI,
+Cohere, Fireworks, Cerebras, Perplexity, Hugging Face, Azure OpenAI,
+Bedrock and Vertex AI, and for self-hosted vLLM, Ollama and LM Studio.
 
 ## Translation between formats
 

@@ -298,9 +298,10 @@ type Provider struct {
 	Keys     []ProviderKey     `yaml:"keys"`
 	Headers  map[string]string `yaml:"headers"`
 	Timeouts ProviderTimeouts  `yaml:"timeouts"`
-	// Region and Auth are for bedrock.
-	Region string      `yaml:"region"`
-	Auth   BedrockAuth `yaml:"auth"`
+	// Region and Auth are for bedrock; Region and Project for vertex.
+	Region  string      `yaml:"region"`
+	Project string      `yaml:"project"`
+	Auth    BedrockAuth `yaml:"auth"`
 	// APIVersion is Azure's api-version (default 2024-10-21) or the
 	// anthropic-version header (default 2023-06-01).
 	APIVersion string `yaml:"api_version"`
@@ -656,6 +657,10 @@ func (c *Config) applyDefaults() {
 			if p.APIVersion == "" {
 				p.APIVersion = "2024-10-21"
 			}
+		case "vertex":
+			if p.BaseURL == "" && p.Project != "" && p.Region != "" {
+				p.BaseURL = VertexURL(p.Project, p.Region)
+			}
 		}
 		if p.MaxTokens == 0 {
 			p.MaxTokens = 8192
@@ -862,6 +867,10 @@ func (c *Config) Validate() error {
 		where := "providers." + name
 		switch p.Type {
 		case "openai_compat", "azure_openai", "anthropic":
+		case "vertex":
+			if p.Project == "" || p.Region == "" {
+				add("%s: vertex needs project and region (for example us-central1, or global)", where)
+			}
 		case "bedrock":
 			if p.Region == "" {
 				add("%s.region: required for bedrock", where)
@@ -880,7 +889,7 @@ func (c *Config) Validate() error {
 				add("%s.auth.mode: must be iam_role, env, profile or static", where)
 			}
 		default:
-			add("%s.type: %q is not supported (use openai_compat, azure_openai, anthropic or bedrock)", where, p.Type)
+			add("%s.type: %q is not supported (use openai_compat, azure_openai, anthropic, bedrock or vertex)", where, p.Type)
 		}
 		u, err := url.Parse(p.BaseURL)
 		if p.Type == "bedrock" && p.BaseURL == "" {
@@ -890,7 +899,7 @@ func (c *Config) Validate() error {
 		} else if u.RawQuery != "" {
 			add("%s.base_url: must not contain a query string (keys never go in URLs)", where)
 		}
-		if len(p.Keys) == 0 && p.Type != "bedrock" {
+		if len(p.Keys) == 0 && p.Type != "bedrock" && p.Type != "vertex" {
 			add("%s.keys: at least one key is required", where)
 		}
 		if len(p.Keys) > 0 && p.Type == "bedrock" {
@@ -1078,4 +1087,14 @@ func validName(s string) bool {
 		}
 	}
 	return true
+}
+
+// VertexURL is Vertex AI's OpenAI-compatible endpoint for a project and
+// region ("global" uses the global endpoint).
+func VertexURL(project, region string) string {
+	host := region + "-aiplatform.googleapis.com"
+	if region == "global" {
+		host = "aiplatform.googleapis.com"
+	}
+	return "https://" + host + "/v1/projects/" + url.PathEscape(project) + "/locations/" + url.PathEscape(region) + "/endpoints/openapi"
 }
