@@ -29,6 +29,7 @@ type Metrics struct {
 	duration *prometheus.HistogramVec
 	ttft     *prometheus.HistogramVec
 	attempts *prometheus.CounterVec
+	guard    *prometheus.CounterVec
 }
 
 // New registers every metric.
@@ -58,8 +59,14 @@ func New() *Metrics {
 			Name: "roundhouse_attempts_total",
 			Help: "Upstream attempts and skipped targets. result is ok, an error class, or skipped:<reason>.",
 		}, []string{"route", "provider", "result"})).(*prometheus.CounterVec),
+		guard: f(prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "roundhouse_guardrail_actions_total", Help: "Requests blocked and values redacted by guardrails.",
+		}, []string{"rule", "action"})).(*prometheus.CounterVec),
 	}
 }
+
+// Guardrail counts one guardrail action.
+func (m *Metrics) Guardrail(rule, action string) { m.guard.WithLabelValues(rule, action).Inc() }
 
 // Record implements usage.Sink.
 func (m *Metrics) Record(r *usage.Record) {
@@ -135,6 +142,15 @@ func (m *Metrics) WatchCache(stats func() cache.Stats) {
 	g("roundhouse_cache_hits_total", "Cache hits.", func(s cache.Stats) float64 { return float64(s.Hits) }, true)
 	g("roundhouse_cache_misses_total", "Cache misses.", func(s cache.Stats) float64 { return float64(s.Misses) }, true)
 	g("roundhouse_cache_evictions_total", "Entries evicted to make room.", func(s cache.Stats) float64 { return float64(s.Evicted) }, true)
+}
+
+// WatchExport exports an external sink's written and dropped counters.
+func (m *Metrics) WatchExport(name string, f func() (written, dropped int64)) {
+	l := prometheus.Labels{"sink": name}
+	m.Registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "roundhouse_export_written_total",
+		Help: "Records written to an external sink.", ConstLabels: l}, func() float64 { w, _ := f(); return float64(w) }))
+	m.Registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "roundhouse_export_dropped_total",
+		Help: "Records an external sink could not take (they remain in Postgres).", ConstLabels: l}, func() float64 { _, d := f(); return float64(d) }))
 }
 
 // Handler serves /metrics.

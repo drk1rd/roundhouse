@@ -39,6 +39,7 @@ type exec struct {
 	rec       *usage.Record
 	start     time.Time
 	wantUsage bool // chat: the client asked for stream usage itself
+	ov        overrides
 
 	attempts  int           // upstream calls made (skipped targets don't count)
 	aStart    time.Time     // start of the current attempt

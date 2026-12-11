@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tidwall/gjson"
@@ -24,6 +25,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/budget"
 	"github.com/drk1rd/roundhouse/internal/cache"
+	"github.com/drk1rd/roundhouse/internal/guardrails"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/pricing"
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
@@ -50,7 +52,9 @@ type Handler struct {
 	Log          *slog.Logger
 	MaxBodyBytes int64
 	RetryBackoff time.Duration
-	Cache        cache.Store // nil: caching off everywhere
+	Cache        cache.Store     // nil: caching off everywhere
+	Guard        *guardrails.Set // nil or empty: no guardrails
+	OnGuardrail  func(rule, action string)
 }
 
 // ChatCompletions handles POST /v1/chat/completions.
@@ -98,6 +102,11 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 		o.writeError(w, apierr.ModelNotFound(model.Str))
 		return
 	}
+	ov, aerr := routingOverrides(r, info.Key, route)
+	if aerr != nil {
+		o.writeError(w, aerr)
+		return
+	}
 
 	rec := &usage.Record{
 		ID:             info.ID,
@@ -113,8 +122,26 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 		UserAgent:      r.UserAgent(),
 	}
 	defer func() { endRequestSpan(span, rec) }() // every path below, refusals and cache hits included
+
+	// Guardrails run before limits and budgets: a blocked request costs nothing.
+	if !h.Guard.Empty() {
+		res, err := h.Guard.Apply(info.Key.Name, route.Alias, body)
+		if err == nil && res.Blocked != nil {
+			h.guardrailHit(res.Blocked.Name, "block", 1)
+			h.refuse(w, o, rec, apierr.New(http.StatusBadRequest, apierr.TypeInvalidRequest, "guardrail_blocked",
+				"This request was blocked by the guardrail "+strconv.Quote(res.Blocked.Name)+"."), "guardrail_blocked")
+			return
+		}
+		if err == nil && len(res.Redactions) > 0 {
+			body = res.Body
+			w.Header().Set("X-Gateway-Guardrails", "redacted: "+guardrails.Summary(res.Redactions))
+			for k, n := range res.Redactions {
+				h.guardrailHit(strings.SplitN(k, "/", 2)[0], "redact", n)
+			}
+		}
+	}
 	ex := &exec{
-		h: h, op: o, w: w, r: r, route: route, body: body, rec: rec, start: start,
+		h: h, op: o, w: w, r: r, route: route, body: body, rec: rec, start: start, ov: ov,
 		wantUsage: gjson.GetBytes(body, "stream_options.include_usage").Bool(),
 	}
 
@@ -175,6 +202,14 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 		}
 	}
 	h.Sink.Record(rec)
+}
+
+func (h *Handler) guardrailHit(rule, action string, n int) {
+	if h.OnGuardrail != nil {
+		for range n {
+			h.OnGuardrail(rule, action)
+		}
+	}
 }
 
 // refuse answers with e before any upstream call, and records the refusal

@@ -29,7 +29,7 @@
     load()
   })
 
-  const blank = { name: '', models: '', tags: '', rpm: 0, tpm: 0, daily_budget_usd: 0, monthly_budget_usd: 0, budget_mode: 'hard', expires_at: '', disabled: false }
+  const blank = { name: '', models: '', tags: '', rpm: 0, tpm: 0, daily_budget_usd: 0, monthly_budget_usd: 0, budget_mode: 'hard', expires_at: '', disabled: false, allow_overrides: false }
 
   function startCreate() {
     editing = { mode: 'create', ...blank }
@@ -42,6 +42,7 @@
       rpm: k.limits.rpm, tpm: k.limits.tpm,
       daily_budget_usd: k.limits.daily_budget_usd || 0, monthly_budget_usd: k.limits.monthly_budget_usd || 0,
       budget_mode: k.limits.budget_mode, expires_at: k.expires_at ? k.expires_at.slice(0, 16) : '', disabled: k.disabled,
+      allow_overrides: !!k.allow_overrides,
     }
   }
 
@@ -62,6 +63,7 @@
       budget_mode: f.budget_mode,
       ...(f.expires_at ? { expires_at: new Date(f.expires_at).toISOString() } : {}),
       disabled: f.disabled,
+      allow_overrides: f.allow_overrides,
     }
   }
 
@@ -203,6 +205,7 @@
         </select>
       </label>
       <label class="field">Expires <span class="hint">Optional</span><input class="input" type="datetime-local" bind:value={editing.expires_at} /></label>
+      <label class="check"><input type="checkbox" bind:checked={editing.allow_overrides} />Allow routing overrides per request (X-Gateway-Route, X-Gateway-No-Fallback)</label>
       <label class="check"><input type="checkbox" bind:checked={editing.disabled} />Disabled</label>
       <div class="row">
         <button class="btn primary" disabled={busy}>{editing.mode === 'create' ? 'Create key' : 'Save changes'}</button>

@@ -43,7 +43,7 @@ type errWindow struct {
 // clientClasses are failures caused by the caller, not the providers.
 var clientClasses = map[string]bool{
 	"bad_request": true, "content_filter": true, "context_length": true, "cancelled": true,
-	"budget_exceeded": true, "rate_limited_rpm": true, "rate_limited_tpm": true,
+	"budget_exceeded": true, "rate_limited_rpm": true, "rate_limited_tpm": true, "guardrail_blocked": true,
 }
 
 // Record implements usage.Sink.

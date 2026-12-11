@@ -34,6 +34,28 @@ type Config struct {
 	Alerts      Alerts              `yaml:"alerts"`
 	Tracing     Tracing             `yaml:"tracing"`
 	Redis       Redis               `yaml:"redis"`
+	Guardrails  []Guardrail         `yaml:"guardrails"`
+	ClickHouse  ClickHouse          `yaml:"clickhouse"`
+}
+
+// ClickHouse, if set, also sends every request record to ClickHouse for
+// analytics. Postgres remains the system of record.
+type ClickHouse struct {
+	URL      string        `yaml:"url"` // http://clickhouse:8123
+	Database string        `yaml:"database"`
+	Table    string        `yaml:"table"`
+	User     string        `yaml:"user"`
+	Password secret.Secret `yaml:"password"`
+}
+
+// Guardrail checks request text before it reaches a provider.
+type Guardrail struct {
+	Name      string   `yaml:"name"`
+	Action    string   `yaml:"action"`    // block | redact
+	Detectors []string `yaml:"detectors"` // email, credit_card, us_ssn, aws_access_key, private_key, api_key
+	Patterns  []string `yaml:"patterns"`  // regular expressions (RE2 syntax)
+	Models    []string `yaml:"models"`    // model alias globs; empty = all
+	Keys      []string `yaml:"keys"`      // virtual key name globs; empty = all
 }
 
 // Redis lets several Roundhouse instances share rate limits, budget spend,
@@ -283,6 +305,9 @@ type VirtualKey struct {
 	DailyBudgetUSD   float64 `yaml:"daily_budget_usd"`
 	MonthlyBudgetUSD float64 `yaml:"monthly_budget_usd"`
 	BudgetMode       string  `yaml:"budget_mode"` // hard (default) | soft
+	// AllowOverrides lets this key pick a target or turn off fallback per
+	// request (X-Gateway-Route, X-Gateway-No-Fallback).
+	AllowOverrides bool `yaml:"allow_overrides"`
 }
 
 // Duration is a time.Duration written as "30s" in YAML.
@@ -395,6 +420,12 @@ func (c *Config) applyDefaults() {
 		u.LogRequests = &t
 	}
 	setDur(&c.Pricing.SyncInterval, 6*time.Hour)
+	if c.ClickHouse.Database == "" {
+		c.ClickHouse.Database = "default"
+	}
+	if c.ClickHouse.Table == "" {
+		c.ClickHouse.Table = "roundhouse_requests"
+	}
 	if c.Redis.Prefix == "" {
 		c.Redis.Prefix = "rh:"
 	}
@@ -568,6 +599,20 @@ func (c *Config) Validate() error {
 	}
 	if r := c.Tracing.SampleRatio; r < 0 || r > 1 {
 		add("tracing.sample_ratio: must be between 0 and 1")
+	}
+	gnames := map[string]bool{}
+	for i, g := range c.Guardrails {
+		where := fmt.Sprintf("guardrails[%d]", i)
+		if g.Name == "" || gnames[g.Name] {
+			add("%s.name: required and unique", where)
+		}
+		gnames[g.Name] = true
+		if g.Action != "block" && g.Action != "redact" {
+			add("%s.action: must be block or redact", where)
+		}
+		if len(g.Detectors) == 0 && len(g.Patterns) == 0 {
+			add("%s: give detectors, patterns or both", where)
+		}
 	}
 	checkToken("server.admin_token", c.Server.AdminToken)
 	checkToken("server.metrics_token", c.Server.MetricsToken)

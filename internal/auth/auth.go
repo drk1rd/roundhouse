@@ -58,8 +58,10 @@ type Key struct {
 	Limits    Limits            `json:"limits"`
 	ExpiresAt *time.Time        `json:"expires_at,omitempty"`
 	Disabled  bool              `json:"disabled"`
-	CreatedAt time.Time         `json:"created_at,omitzero"`
-	UpdatedAt time.Time         `json:"updated_at,omitzero"`
+	// AllowOverrides permits X-Gateway-Route and X-Gateway-No-Fallback.
+	AllowOverrides bool      `json:"allow_overrides"`
+	CreatedAt      time.Time `json:"created_at,omitzero"`
+	UpdatedAt      time.Time `json:"updated_at,omitzero"`
 
 	creds []credential
 }
@@ -119,7 +121,7 @@ func NewStore(vks []config.VirtualKey, log *slog.Logger) *Store {
 				RPM: vk.RPM, TPM: vk.TPM, DailyBudgetUSD: vk.DailyBudgetUSD,
 				MonthlyBudgetUSD: vk.MonthlyBudgetUSD, BudgetMode: mode,
 			},
-			ExpiresAt: vk.ExpiresAt, Disabled: vk.Disabled,
+			ExpiresAt: vk.ExpiresAt, Disabled: vk.Disabled, AllowOverrides: vk.AllowOverrides,
 			creds: []credential{{hash: h}},
 		})
 	}

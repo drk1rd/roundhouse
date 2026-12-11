@@ -25,6 +25,8 @@ import (
 	"github.com/drk1rd/roundhouse/internal/budget"
 	"github.com/drk1rd/roundhouse/internal/cache"
 	"github.com/drk1rd/roundhouse/internal/config"
+	"github.com/drk1rd/roundhouse/internal/export"
+	"github.com/drk1rd/roundhouse/internal/guardrails"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/keys"
 	"github.com/drk1rd/roundhouse/internal/metrics"
@@ -44,21 +46,22 @@ import (
 
 // Server is the Roundhouse HTTP server.
 type Server struct {
-	cfg      *config.Config
-	log      *slog.Logger
-	keys     *auth.Store
-	api      *proxy.Handler
-	pools    map[string]*keys.Pool
-	health   *health.Registry
-	prices   *pricing.Catalog
-	metrics  *metrics.Metrics
-	db       *pgxpool.Pool
-	dbKeys   *auth.DBKeys
-	budgets  *budget.Tracker
-	alerts   *alerts.Notifier
-	shared   *shared.Client
-	writer   *usage.Writer
-	draining atomic.Bool
+	cfg        *config.Config
+	log        *slog.Logger
+	keys       *auth.Store
+	api        *proxy.Handler
+	pools      map[string]*keys.Pool
+	health     *health.Registry
+	prices     *pricing.Catalog
+	metrics    *metrics.Metrics
+	db         *pgxpool.Pool
+	dbKeys     *auth.DBKeys
+	budgets    *budget.Tracker
+	alerts     *alerts.Notifier
+	shared     *shared.Client
+	clickhouse *export.ClickHouse
+	writer     *usage.Writer
+	draining   atomic.Bool
 }
 
 // Options are the parts built outside the server.
@@ -125,6 +128,15 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 
 	m := metrics.New()
 	m.WatchState(pools, reg)
+	var specs []guardrails.Spec
+	for _, g := range cfg.Guardrails {
+		specs = append(specs, guardrails.Spec{Name: g.Name, Action: g.Action, Detectors: g.Detectors,
+			Patterns: g.Patterns, Models: g.Models, Keys: g.Keys})
+	}
+	guard, err := guardrails.Compile(specs)
+	if err != nil {
+		return nil, err
+	}
 	var limiter ratelimit.Limiter = ratelimit.NewMemory()
 	var respCache cache.Store
 	for _, md := range cfg.Models {
@@ -192,27 +204,38 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		sinks = append(sinks, opts.Writer)
 		m.WatchWriter(opts.Writer)
 	}
+	var ch *export.ClickHouse
+	if cfg.ClickHouse.URL != "" {
+		c := cfg.ClickHouse
+		ch, err = export.NewClickHouse(export.ClickHouseConfig{URL: c.URL, Database: c.Database, Table: c.Table, User: c.User, Password: c.Password}, log)
+		if err != nil {
+			return nil, err
+		}
+		sinks = append(sinks, ch)
+		m.WatchExport("clickhouse", func() (int64, int64) { return ch.Written.Load(), ch.Dropped.Load() })
+	}
 	if opts.Sink != nil {
 		sinks = append(sinks, opts.Sink)
 	}
 
 	return &Server{
-		cfg:     cfg,
-		log:     log,
-		keys:    keyStore,
-		dbKeys:  dbKeys,
-		budgets: budgets,
-		alerts:  notifier,
-		shared:  opts.Shared,
-		writer:  opts.Writer,
-		pools:   pools,
-		health:  reg,
-		prices:  prices,
-		metrics: m,
-		db:      opts.DB,
+		cfg:        cfg,
+		log:        log,
+		keys:       keyStore,
+		dbKeys:     dbKeys,
+		budgets:    budgets,
+		alerts:     notifier,
+		shared:     opts.Shared,
+		clickhouse: ch,
+		writer:     opts.Writer,
+		pools:      pools,
+		health:     reg,
+		prices:     prices,
+		metrics:    m,
+		db:         opts.DB,
 		api: &proxy.Handler{
 			Router: rt, Health: reg, Prices: prices, Sink: sinks, Log: log,
-			Limits: limiter, Budgets: budgets, Cache: respCache,
+			Limits: limiter, Budgets: budgets, Cache: respCache, Guard: guard, OnGuardrail: m.Guardrail,
 			MaxBodyBytes: cfg.Server.MaxBodyBytes, RetryBackoff: rel.RetryBackoff.D(),
 		},
 	}, nil
@@ -229,6 +252,9 @@ func (s *Server) Start(ctx context.Context) {
 	}
 	go s.prices.Run(ctx, sources, s.cfg.Pricing.SyncInterval.D(), &http.Client{Timeout: 30 * time.Second})
 	go s.alerts.Run(ctx)
+	if s.clickhouse != nil {
+		go s.clickhouse.Run(ctx)
+	}
 	if s.shared != nil {
 		go s.budgets.RunShared(ctx, time.Second)
 		if s.dbKeys != nil {

@@ -67,6 +67,7 @@ func (ex *exec) run() {
 		OutputTokens: outputTokens(ex.body),
 	})
 
+	order = ex.ov.apply(order)
 	for _, t := range order {
 		if ex.attempts >= m.Retry.MaxAttempts || ctx.Err() != nil {
 			break
@@ -75,7 +76,7 @@ func (ex *exec) run() {
 			return
 		}
 	}
-	if ex.attempts == 0 && len(st.skipped) > 0 && ctx.Err() == nil {
+	if ex.attempts == 0 && len(st.skipped) > 0 && ctx.Err() == nil && !ex.ov.set() {
 		// Prefer the target with the biggest window if size was the issue.
 		sort.SliceStable(st.skipped, func(i, j int) bool {
 			return st.skipped[i].ContextWindow > st.skipped[j].ContextWindow
