@@ -139,12 +139,15 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 	}
 
 	// Guardrails run before limits and budgets: a blocked request costs nothing.
-	if !h.Guard.Empty() {
-		res, err := h.Guard.Apply(info.Key.Name, route.Alias, body)
+	if !h.Guard.Empty() && !info.Internal {
+		res, err := h.Guard.Apply(r.Context(), info.Key.Name, route.Alias, body)
 		if err == nil && res.Blocked != nil {
 			h.guardrailHit(res.Blocked.Name, "block", 1)
-			h.refuse(w, o, rec, apierr.New(http.StatusBadRequest, apierr.TypeInvalidRequest, "guardrail_blocked",
-				"This request was blocked by the guardrail "+strconv.Quote(res.Blocked.Name)+"."), "guardrail_blocked")
+			msg := "This request was blocked by the guardrail " + strconv.Quote(res.Blocked.Name) + "."
+			if res.Reason != "" {
+				msg = strings.TrimSuffix(msg, ".") + ": " + res.Reason + "."
+			}
+			h.refuse(w, o, rec, apierr.New(http.StatusBadRequest, apierr.TypeInvalidRequest, "guardrail_blocked", msg), "guardrail_blocked")
 			return
 		}
 		if err == nil && len(res.Redactions) > 0 {

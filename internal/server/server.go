@@ -114,8 +114,10 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 	}, reg)
 	var specs []guardrails.Spec
 	for _, g := range cfg.Guardrails {
-		specs = append(specs, guardrails.Spec{Name: g.Name, Action: g.Action, Detectors: g.Detectors,
-			Patterns: g.Patterns, Models: g.Models, Keys: g.Keys})
+		specs = append(specs, guardrails.Spec{Name: g.Name, Type: g.Type, Action: g.Action, Detectors: g.Detectors,
+			Patterns: g.Patterns, Models: g.Models, Keys: g.Keys, Stage: g.Stage, Mode: g.Mode, OnError: g.OnError,
+			Timeout: g.Timeout.D(), URL: g.URL, Headers: g.Headers, Model: g.Model, Categories: g.Categories,
+			Threshold: g.Threshold, Entities: g.Entities, Language: g.Language, Policy: g.Policy})
 	}
 	guard, err := guardrails.Compile(specs)
 	if err != nil {
@@ -241,6 +243,15 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 	}
 	s.api.Orgs = s.orgs
 	s.api.Semantic = &semcache.Index{DB: opts.DB, Log: log}
+	guard.Judge = s.api.Judge
+	guard.OnError = func(rule string, err error) { log.Warn("guardrail check failed", "guardrail", rule, "err", err) }
+	guard.OnAsync = func(rule, key, model, reason string) {
+		m.Guardrail(rule, "flag")
+		log.Warn("guardrail flagged a request", "guardrail", rule, "key", key, "model", model, "reason", reason)
+		notifier.Notify(alerts.Event{Kind: alerts.GuardrailFlag, Severity: alerts.Warning, Subject: rule + "/" + key,
+			Title: "Guardrail " + rule + " flagged a request", Text: key + " (" + model + "): " + reason,
+			Fields: map[string]string{"guardrail": rule, "application": key, "model": model}})
+	}
 	budgets.Groups = func(key string) []string {
 		k, ok := s.keys.Get(key)
 		if !ok {

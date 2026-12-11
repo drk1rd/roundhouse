@@ -214,6 +214,9 @@ func (ex *exec) commit(f *fetched) {
 	ex.setRoute(f.t, f.key)
 	ex.aStart, ex.firstByte = f.aStart, f.firstByte
 	if !ex.rec.Stream {
+		if ex.blockedReply(f.body) {
+			return
+		}
 		ex.writeJSON(f.body)
 		return
 	}

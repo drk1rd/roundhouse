@@ -76,11 +76,26 @@ type ClickHouse struct {
 // Guardrail checks request text before it reaches a provider.
 type Guardrail struct {
 	Name      string   `yaml:"name"`
+	Type      string   `yaml:"type"`      // regex (default) | webhook | openai_moderation | presidio | llm_judge
 	Action    string   `yaml:"action"`    // block | redact
-	Detectors []string `yaml:"detectors"` // email, credit_card, us_ssn, aws_access_key, private_key, api_key
+	Detectors []string `yaml:"detectors"` // email, credit_card, us_ssn, aws_access_key, private_key, api_key, prompt_injection
 	Patterns  []string `yaml:"patterns"`  // regular expressions (RE2 syntax)
 	Models    []string `yaml:"models"`    // model alias globs; empty = all
 	Keys      []string `yaml:"keys"`      // virtual key name globs; empty = all
+
+	Stage   string   `yaml:"stage"`    // input (default) | output (non-streaming replies)
+	Mode    string   `yaml:"mode"`     // blocking (default) | async: check in the background, report only
+	OnError string   `yaml:"on_error"` // allow (default) | block, when a checker cannot answer
+	Timeout Duration `yaml:"timeout"`  // default 3s
+
+	URL        string                   `yaml:"url"`
+	Headers    map[string]secret.Secret `yaml:"headers"`
+	Model      string                   `yaml:"model"`      // openai_moderation model, or llm_judge model name on this gateway
+	Categories []string                 `yaml:"categories"` // openai_moderation
+	Threshold  float64                  `yaml:"threshold"`  // openai_moderation and presidio scores
+	Entities   []string                 `yaml:"entities"`   // presidio
+	Language   string                   `yaml:"language"`   // presidio, default en
+	Policy     string                   `yaml:"policy"`     // llm_judge: what is not allowed
 }
 
 // Redis lets several Roundhouse instances share rate limits, budget spend,
@@ -794,8 +809,14 @@ func (c *Config) Validate() error {
 		if g.Action != "block" && g.Action != "redact" {
 			add("%s.action: must be block or redact", where)
 		}
-		if len(g.Detectors) == 0 && len(g.Patterns) == 0 {
+		if (g.Type == "" || g.Type == "regex") && len(g.Detectors) == 0 && len(g.Patterns) == 0 {
 			add("%s: give detectors, patterns or both", where)
+		}
+		if g.Mode != "" && g.Mode != "blocking" && g.Mode != "async" {
+			add("%s.mode: must be blocking or async", where)
+		}
+		if g.OnError != "" && g.OnError != "allow" && g.OnError != "block" {
+			add("%s.on_error: must be allow or block", where)
 		}
 	}
 	checkToken("server.admin_token", c.Server.AdminToken)

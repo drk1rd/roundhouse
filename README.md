@@ -44,6 +44,9 @@ every application used and spent.
 - **Semantic cache.** Reuse answers for prompts that mean the same thing,
   using any embedding model behind the gateway; plain Postgres, no vector
   extension.
+- **Pluggable guardrails.** Patterns, prompt-injection detection, OpenAI
+  moderation, Presidio PII redaction, an LLM judge or your own webhook, on
+  requests or replies, blocking or in the background.
 - **Three ways to connect.** Each application or tenant uses the shared URL
   with its own key, a private URL plus its key, or a private URL alone.
 - **Keys, limits and budgets.** A virtual key per application with model

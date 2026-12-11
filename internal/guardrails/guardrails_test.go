@@ -1,6 +1,7 @@
 package guardrails
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestRedactAndBlock(t *testing.T) {
 		Spec{Name: "secrets", Action: "block", Detectors: []string{"aws_access_key", "private_key"}, Patterns: []string{`(?i)project nightingale`}},
 	)
 	body := `{"model":"smart","messages":[{"role":"user","content":"Mail jane@example.com, card 4111 1111 1111 1111, order 1234 5678 9012 3456 <b>x</b>"}]}`
-	res, err := s.Apply("svc", "smart", []byte(body))
+	res, err := s.Apply(context.Background(), "svc", "smart", []byte(body))
 	if err != nil || res.Blocked != nil {
 		t.Fatalf("err=%v blocked=%v", err, res.Blocked)
 	}
@@ -41,7 +42,7 @@ func TestRedactAndBlock(t *testing.T) {
 	}
 
 	for _, text := range []string{"key AKIAABCDEFGHIJKLMNOP here", "-----BEGIN RSA PRIVATE KEY-----", "about Project Nightingale"} {
-		res, _ := s.Apply("svc", "smart", []byte(`{"messages":[{"role":"user","content":[{"type":"text","text":"`+text+`"}]}]}`))
+		res, _ := s.Apply(context.Background(), "svc", "smart", []byte(`{"messages":[{"role":"user","content":[{"type":"text","text":"`+text+`"}]}]}`))
 		if res.Blocked == nil || res.Blocked.Name != "secrets" {
 			t.Errorf("%q not blocked", text)
 		}
@@ -51,20 +52,20 @@ func TestRedactAndBlock(t *testing.T) {
 func TestScopeByModelAndKey(t *testing.T) {
 	s := mustCompile(t, Spec{Name: "r", Action: "block", Detectors: []string{"email"}, Models: []string{"external-*"}, Keys: []string{"support-*"}})
 	b := []byte(`{"messages":[{"role":"user","content":"a@b.co"}]}`)
-	if res, _ := s.Apply("support-bot", "external-gpt", b); res.Blocked == nil {
+	if res, _ := s.Apply(context.Background(), "support-bot", "external-gpt", b); res.Blocked == nil {
 		t.Error("should apply")
 	}
-	if res, _ := s.Apply("billing", "external-gpt", b); res.Blocked != nil {
+	if res, _ := s.Apply(context.Background(), "billing", "external-gpt", b); res.Blocked != nil {
 		t.Error("wrong key should not apply")
 	}
-	if res, _ := s.Apply("support-bot", "internal", b); res.Blocked != nil {
+	if res, _ := s.Apply(context.Background(), "support-bot", "internal", b); res.Blocked != nil {
 		t.Error("wrong model should not apply")
 	}
 }
 
 func TestIdentifiersAreNotScanned(t *testing.T) {
 	s := mustCompile(t, Spec{Name: "r", Action: "block", Patterns: []string{"smart"}})
-	if res, _ := s.Apply("k", "m", []byte(`{"model":"smart","messages":[]}`)); res.Blocked != nil {
+	if res, _ := s.Apply(context.Background(), "k", "m", []byte(`{"model":"smart","messages":[]}`)); res.Blocked != nil {
 		t.Error("the model field must not be scanned")
 	}
 }

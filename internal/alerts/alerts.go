@@ -37,10 +37,11 @@ const (
 	UsageLost       Kind = "usage_lost"       // usage records could not be stored at all
 	SpendSpike      Kind = "spend_spike"      // an application spent far above its usual hourly rate
 	BudgetForecast  Kind = "budget_forecast"  // a monthly budget is forecast to be exceeded
+	GuardrailFlag   Kind = "guardrail_flag"   // a background (async) guardrail flagged a request
 )
 
 // AllKinds lists every kind, for config validation.
-var AllKinds = []Kind{KeyParked, KeyRecovered, CircuitOpen, CircuitClosed, BudgetThreshold, ErrorSpike, UsageSpilling, UsageLost, SpendSpike, BudgetForecast}
+var AllKinds = []Kind{KeyParked, KeyRecovered, CircuitOpen, CircuitClosed, BudgetThreshold, ErrorSpike, UsageSpilling, UsageLost, SpendSpike, BudgetForecast, GuardrailFlag}
 
 // Severity orders events.
 type Severity string

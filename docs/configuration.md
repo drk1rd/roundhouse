@@ -298,7 +298,63 @@ Identifiers such as `model`, `role` and tool ids are skipped, and so is
 image or file data. Blocked requests are recorded with the error class
 `guardrail_blocked` and cost nothing. Redactions are reported in the
 `X-Gateway-Guardrails` response header and counted in
-`roundhouse_guardrail_actions_total`. Responses are not checked.
+`roundhouse_guardrail_actions_total`.
+
+`prompt_injection` is also a built-in detector: it catches common attempts
+to override a system prompt ("ignore all previous instructions", "reveal
+your system prompt", "you are now DAN"). It is a cheap first line; an
+`llm_judge` rule catches what it misses.
+
+### External checkers
+
+Beyond patterns, a rule can ask another service:
+
+```yaml
+guardrails:
+  - name: moderation
+    type: openai_moderation             # any OpenAI-compatible /moderations endpoint
+    action: block
+    headers: { Authorization: "Bearer ${OPENAI_API_KEY}" }
+    categories: [ violence, self-harm ] # optional: only these
+    threshold: 0.7                      # optional: block at this category score
+  - name: pii
+    type: presidio                      # Microsoft Presidio Analyzer
+    action: redact                      # or block
+    url: http://presidio-analyzer:3000
+    entities: [ PERSON, PHONE_NUMBER, IBAN_CODE ]
+  - name: competitors
+    type: llm_judge                     # a model on this gateway decides
+    action: block
+    model: cheap
+    policy: "Questions about our competitors' products or prices."
+    mode: async                         # check in the background, alert, never block
+  - name: compliance
+    type: webhook                       # your own service
+    action: block
+    url: https://compliance.internal/check
+    headers: { Authorization: "Bearer ${COMPLIANCE_TOKEN}" }
+    stage: output                       # check replies instead of requests
+    on_error: block                     # if the service is down, refuse
+```
+
+| Field | Default | |
+|---|---|---|
+| `type` | `regex` | `regex`, `webhook`, `openai_moderation`, `presidio` or `llm_judge`. |
+| `stage` | `input` | `output` checks non-streaming replies before they are sent; a blocked reply becomes `400 guardrail_blocked_output` (its tokens are still recorded). Output rules can only block. |
+| `mode` | `blocking` | `async` runs the check in the background: the request is never delayed or blocked, and a finding is logged, counted and sent as a `guardrail_flag` alert. |
+| `on_error` | `allow` | What to do when the checker cannot answer in time: `allow` (and log), or `block`. |
+| `timeout` | `3s` | How long to wait for the checker. |
+
+A **webhook** receives `{"stage", "key", "model", "texts": [...]}` and
+answers `{"action": "allow" | "block", "reason": "..."}`; the reason is
+shown in the error. **openai_moderation** blocks what the endpoint flags
+(`url` defaults to OpenAI's, `model` to `omni-moderation-latest`).
+**presidio** sends each text to the Analyzer's `/analyze`, and blocks or
+replaces each finding with `[REDACTED <ENTITY>]`. **llm_judge** asks a chat
+model on this gateway, with temperature 0, whether the text breaks `policy`
+(it must answer ALLOW or BLOCK); the call is recorded under the same
+application. Blocking checkers run in parallel; their time adds to the
+request's latency.
 
 ## payloads
 
