@@ -102,6 +102,9 @@ type Server struct {
 	TrustRequestID bool `yaml:"trust_request_id"`
 	// AdminToken enables /admin/api. Leave unset to disable it.
 	AdminToken secret.Secret `yaml:"admin_token"`
+	// Dashboard serves the web dashboard at / (needs AdminToken to sign
+	// in). Default true.
+	Dashboard *bool `yaml:"dashboard"`
 	// MetricsToken enables /metrics (Prometheus, bearer auth). Leave unset
 	// to disable it.
 	MetricsToken secret.Secret `yaml:"metrics_token"`
@@ -289,6 +292,10 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Log.Level == "" {
 		c.Log.Level = "info"
+	}
+	if c.Server.Dashboard == nil {
+		t := true
+		c.Server.Dashboard = &t
 	}
 	u := &c.Usage
 	if u.SpillDir == "" {

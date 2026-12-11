@@ -11,7 +11,8 @@ server:
   max_body_bytes: 33554432       # 32 MiB, room for base64 images
   shutdown_timeout: 60s          # how long in-flight streams get to finish
   trust_request_id: false        # keep clients' X-Request-Id as trace_id in logs
-  # Enables GET /admin/api/providers (key and circuit health). Omit to disable.
+  # Enables the admin API and the web dashboard at / (sign in with this
+  # token). Omit to disable both.
   # Generate with: openssl rand -hex 32
   admin_token: "${ROUNDHOUSE_ADMIN_TOKEN:-}"
   # Enables GET /metrics for Prometheus (bearer token). Omit to disable.

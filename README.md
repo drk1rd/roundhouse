@@ -9,11 +9,11 @@ and route any model name to any provider, with automatic failover.
 > In a railway roundhouse, every engine comes home to one central building,
 > and its turntable sends each one out on whichever track it needs.
 
-> **Status: early development (milestone M3).** Routing strategies,
+> **Status: early development (milestone M4).** Routing strategies,
 > streaming, failover across keys, models and providers, circuit breakers,
 > usage history in Postgres, cost tracking, Prometheus metrics,
-> per-application keys managed through an API, rate limits and budgets all
-> work. A web dashboard is next. See [the plan](docs/PLAN.md).
+> per-application keys with rate limits and budgets, and a built-in web
+> dashboard all work. See [the plan](docs/PLAN.md).
 
 ## Why
 
@@ -145,6 +145,24 @@ chunk is passed on only if the client asked for it.
 
 Each request also has an attempt budget (`retry.max_attempts`).
 
+## Dashboard
+
+Open the gateway's address in a browser and sign in with the admin token
+(`server.admin_token`). It is built into the binary, so there is nothing
+else to deploy.
+
+| Page | What it shows |
+|---|---|
+| Overview | Spend, requests, error and fallback rates, latency, tokens; requests and spend over time; top applications and models |
+| Usage | Totals grouped by any mix of key, model, provider, upstream model, hour or day; split by a tag; CSV export |
+| Requests | The request log with filters; open one to see every attempt, including skipped targets and why |
+| Providers | Each provider key's state (healthy / cooling / dead) and each model's circuit, refreshed every 10 seconds |
+| Keys | Every key with today's and this month's spend against its budgets; create, edit, rotate and revoke |
+
+The token is kept only in the browser tab (`sessionStorage`). Pages are
+served with a strict Content-Security-Policy. Set `server.dashboard: false`
+to turn the dashboard off.
+
 ## Keys, limits and budgets
 
 Each application gets its own **virtual key** (`rh-live_...`). A key can be
@@ -271,6 +289,9 @@ Errors always use the OpenAI shape: `{"error":{"message","type","param","code"}}
 ## Development
 
 ```bash
+# Dashboard: build once so the binary embeds it (or `npm run dev` for hot
+# reload against a gateway on :8080)
+(cd web && npm ci && npm run build)
 go test -race ./...
 # Database tests run when this points at a throwaway Postgres (each test
 # uses its own schema):

@@ -210,6 +210,9 @@ func (s *Server) Handler() http.Handler {
 			mux.Handle("/admin/api/requests/", s.admin(http.HandlerFunc(noDB)))
 		}
 	}
+	if !s.cfg.Server.AdminToken.Empty() && *s.cfg.Server.Dashboard {
+		s.dashboard(mux)
+	}
 	if !s.cfg.Server.MetricsToken.Empty() {
 		mux.Handle("/metrics", s.bearer(s.cfg.Server.MetricsToken.Reveal(), "metrics", s.metrics.Handler()))
 	}

@@ -8,3 +8,5 @@ roundhouse.yaml
 .env
 .env.*
 /roundhouse
+web/node_modules
+web/dist

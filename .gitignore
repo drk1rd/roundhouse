@@ -19,3 +19,8 @@
 
 # Local spill files (usage records waiting for Postgres)
 /data/
+
+# Dashboard build output and dependencies (web/dist/.keep stays)
+/web/node_modules/
+/web/dist/*
+!/web/dist/.keep
