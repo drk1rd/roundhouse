@@ -1,4 +1,4 @@
-package openai
+package proxy
 
 import (
 	"context"
@@ -22,6 +22,7 @@ const (
 	skipCircuitOpen   = "circuit_open"
 	skipContextWindow = "context_window"
 	skipNoKey         = "no_key_available"
+	skipUnsupported   = "unsupported_endpoint"
 )
 
 // loop is the failover state of one request.
@@ -62,7 +63,7 @@ func (ex *exec) run() {
 		Stream:       ex.rec.Stream,
 		Health:       ex.h.Health,
 		Prices:       ex.h.Prices,
-		PromptTokens: st.promptTokens(ex.body),
+		PromptTokens: st.promptTokens(ex),
 		OutputTokens: outputTokens(ex.body),
 	})
 
@@ -89,11 +90,15 @@ func (ex *exec) run() {
 // tryTarget runs the key loop for one target.
 func (ex *exec) tryTarget(ctx context.Context, t router.Target, st *loop, force bool) result {
 	name := t.Upstream.Name()
+	if !ex.op.supported(t.Upstream) {
+		ex.skip(t, skipUnsupported)
+		return next
+	}
 	if t.ContextWindow == 0 {
 		t.ContextWindow = ex.h.Prices.ContextWindow(name, t.Model) // synced, if known
 	}
 	if !force && t.ContextWindow > 0 {
-		est := st.promptTokens(ex.body)()
+		est := st.promptTokens(ex)()
 		if est > t.ContextWindow || (st.tooSmall > 0 && t.ContextWindow <= st.tooSmall) {
 			ex.skip(t, skipContextWindow)
 			st.skipped = append(st.skipped, t)
@@ -118,7 +123,7 @@ func (ex *exec) tryTarget(ctx context.Context, t router.Target, st *loop, force 
 		}
 	}()
 
-	body, err := ex.bodyFor(t.Model)
+	body, err := ex.op.prepare(ex.body, t.Model, ex.rec.Stream)
 	if err != nil {
 		ex.fail(apierr.BadRequest("Could not rewrite the request body: "+err.Error()), "bad_request")
 		return stop
@@ -216,10 +221,10 @@ func (ex *exec) finalError(ctx context.Context, st *loop) {
 }
 
 // promptTokens returns a lazy, cached prompt-size estimate.
-func (st *loop) promptTokens(body []byte) func() int {
+func (st *loop) promptTokens(ex *exec) func() int {
 	return func() int {
 		if st.estimate < 0 {
-			st.estimate = estimateTokens(body)
+			st.estimate = ex.op.estimate(ex.body)
 		}
 		return st.estimate
 	}

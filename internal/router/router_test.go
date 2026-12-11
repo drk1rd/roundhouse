@@ -4,20 +4,20 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"net/http"
 	"testing"
 	"time"
 
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/keys"
+	"github.com/drk1rd/roundhouse/internal/provider"
 )
 
 type fakeUp struct{ name string }
 
 func (f fakeUp) Name() string   { return f.name }
 func (fakeUp) Keys() *keys.Pool { return nil }
-func (fakeUp) Do(context.Context, string, []byte, int) (*http.Response, error) {
+func (fakeUp) Chat(context.Context, []byte, bool, int) (*provider.Response, error) {
 	return nil, nil
 }
 

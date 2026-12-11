@@ -7,21 +7,40 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
-	"net/http"
 	"sort"
 	"strings"
 
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/keys"
+	"github.com/drk1rd/roundhouse/internal/provider"
 )
 
-// Upstream is one configured provider account with a pool of keys.
+// Upstream is one configured provider account with a pool of keys. Every
+// upstream speaks OpenAI chat completions; the optional interfaces below
+// add other endpoints.
 type Upstream interface {
 	Name() string
 	Keys() *keys.Pool
-	// Do POSTs body to path (e.g. "/chat/completions") using key i.
-	Do(ctx context.Context, path string, body []byte, key int) (*http.Response, error)
+	// Chat sends an OpenAI-format chat request (model already set) with key
+	// i and returns the reply in OpenAI format.
+	Chat(ctx context.Context, body []byte, stream bool, key int) (*provider.Response, error)
+}
+
+// Embedder serves OpenAI-format /embeddings.
+type Embedder interface {
+	Embeddings(ctx context.Context, body []byte, key int) (*provider.Response, error)
+}
+
+// MessagesNative serves Anthropic-format /v1/messages as-is (no translation),
+// so features such as prompt caching and extended thinking pass through.
+type MessagesNative interface {
+	Messages(ctx context.Context, body []byte, stream bool, key int) (*provider.Response, error)
+}
+
+// ResponsesNative serves the OpenAI Responses API as-is.
+type ResponsesNative interface {
+	Responses(ctx context.Context, body []byte, stream bool, key int) (*provider.Response, error)
 }
 
 // Target is a resolved (upstream, model) pair.

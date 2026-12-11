@@ -6,12 +6,14 @@ package openaicompat
 import (
 	"bytes"
 	"context"
-	"net"
 	"net/http"
-	"time"
+	"net/url"
+
+	"github.com/tidwall/gjson"
 
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/keys"
+	"github.com/drk1rd/roundhouse/internal/provider"
 	"github.com/drk1rd/roundhouse/internal/version"
 )
 
@@ -23,35 +25,25 @@ type Client struct {
 	keys    []config.ProviderKey
 	pool    *keys.Pool
 	http    *http.Client
+
+	// Azure OpenAI: the model is the deployment, which goes in the path;
+	// the key goes in the api-key header.
+	azure      bool
+	apiVersion string
 }
 
 // New builds a Client with its own tuned connection pool. The key pool's
 // index i must be p.Keys[i].
 func New(name string, p config.Provider, pool *keys.Pool) *Client {
-	dialer := &net.Dialer{Timeout: p.Timeouts.Connect.D(), KeepAlive: 30 * time.Second}
-	tr := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           dialer.DialContext,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          1024,
-		MaxIdleConnsPerHost:   256,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   p.Timeouts.Connect.D(),
-		ExpectContinueTimeout: time.Second,
-	}
-	h := http.Header{}
-	for k, v := range p.Headers {
-		h.Set(k, v)
-	}
 	return &Client{
-		name:    name,
-		baseURL: p.BaseURL,
-		headers: h,
-		keys:    p.Keys,
-		pool:    pool,
-		// No client timeout: streams can run for minutes. The router bounds
-		// every attempt with a context instead.
-		http: &http.Client{Transport: tr},
+		name:       name,
+		baseURL:    p.BaseURL,
+		headers:    provider.Headers(p.Headers),
+		keys:       p.Keys,
+		pool:       pool,
+		http:       provider.NewHTTPClient(p.Timeouts.Connect.D()),
+		azure:      p.Type == "azure_openai",
+		apiVersion: p.APIVersion,
 	}
 }
 
@@ -61,9 +53,39 @@ func (c *Client) Name() string { return c.name }
 // Keys is the provider's key pool.
 func (c *Client) Keys() *keys.Pool { return c.pool }
 
-// Do sends one request. The key goes in the Authorization header only.
+// Chat implements router.Upstream.
+func (c *Client) Chat(ctx context.Context, body []byte, stream bool, key int) (*provider.Response, error) {
+	return c.post(ctx, "/chat/completions", body, stream, key)
+}
+
+// Embeddings implements router.Embedder.
+func (c *Client) Embeddings(ctx context.Context, body []byte, key int) (*provider.Response, error) {
+	return c.post(ctx, "/embeddings", body, false, key)
+}
+
+// Responses implements router.ResponsesNative. Providers without the
+// Responses API answer 404, which is returned to the client.
+func (c *Client) Responses(ctx context.Context, body []byte, stream bool, key int) (*provider.Response, error) {
+	return c.post(ctx, "/responses", body, stream, key)
+}
+
+func (c *Client) post(ctx context.Context, path string, body []byte, stream bool, key int) (*provider.Response, error) {
+	resp, err := c.Do(ctx, path, body, key) //nolint:bodyclose // the caller closes Response.Body
+	if err != nil {
+		return nil, err
+	}
+	return provider.FromHTTP(resp, stream), nil
+}
+
+// Do sends one request. The key goes in a header only, never the URL.
 func (c *Client) Do(ctx context.Context, path string, body []byte, key int) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
+	u := c.baseURL + path
+	if c.azure {
+		// {endpoint}/openai/deployments/{deployment}/chat/completions?api-version=...
+		deployment := gjson.GetBytes(body, "model").Str
+		u = c.baseURL + "/openai/deployments/" + url.PathEscape(deployment) + path + "?api-version=" + url.QueryEscape(c.apiVersion)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +94,10 @@ func (c *Client) Do(ctx context.Context, path string, body []byte, key int) (*ht
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "roundhouse/"+version.Version)
-	req.Header.Set("Authorization", "Bearer "+c.keys[key].Value.Reveal())
+	if c.azure {
+		req.Header.Set("Api-Key", c.keys[key].Value.Reveal())
+	} else {
+		req.Header.Set("Authorization", "Bearer "+c.keys[key].Value.Reveal())
+	}
 	return c.http.Do(req)
 }

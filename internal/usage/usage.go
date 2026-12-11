@@ -42,6 +42,7 @@ type Record struct {
 	Tags           map[string]string
 	RequestedModel string
 	Route          string // the alias that matched, e.g. "smart" or "openrouter/*"
+	Endpoint       string // chat | embeddings | messages | responses
 	Provider       string
 	UpstreamModel  string
 	ProviderKey    string

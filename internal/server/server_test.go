@@ -104,6 +104,15 @@ providers:
     type: openai_compat
     base_url: ` + up.URL + `
     keys: [ { label: b1, value: kb } ]
+  claude:
+    type: anthropic
+    base_url: ` + up.URL + `
+    keys: [ { label: a1, value: ka } ]
+    max_tokens: 1234
+  azure:
+    type: azure_openai
+    base_url: ` + up.URL + `
+    keys: [ { label: z1, value: kz } ]
 ` + models + `
 virtual_keys:
   - name: svc

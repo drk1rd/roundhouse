@@ -87,9 +87,16 @@ virtual_keys:                    # one per application
 ```
 
 The fully commented version is [`roundhouse.example.yaml`](roundhouse.example.yaml).
-Anything with an OpenAI-compatible API works as a provider: OpenRouter,
-OpenAI, Gemini, Groq, Together, DeepSeek, Mistral, xAI, vLLM, Ollama and more.
-Native Anthropic, AWS Bedrock and Azure OpenAI adapters are planned.
+
+| Provider `type` | Covers |
+|---|---|
+| `openai_compat` | Anything with an OpenAI-compatible API: OpenRouter, OpenAI, Gemini (`/v1beta/openai`), Groq, Together, DeepSeek, Mistral, xAI, vLLM, Ollama, LM Studio… |
+| `anthropic` | The Anthropic API. OpenAI-format requests are translated; `/v1/messages` passes through untouched. |
+| `azure_openai` | Azure OpenAI; target models are deployment names, the key goes in `api-key`. |
+
+Any client format can be served by any provider, so one model name can fail
+over from Anthropic to OpenRouter to Azure. The client never sees a different
+format.
 
 ## How failover works
 
@@ -253,6 +260,10 @@ curl -H "Authorization: Bearer $ADMIN" "localhost:8080/admin/api/requests?fallba
 | Endpoint | |
 |---|---|
 | `POST /v1/chat/completions` | Streaming and non-streaming; unknown fields pass through untouched |
+| `POST /v1/messages` | Anthropic Messages format, streaming and non-streaming, for Claude Code and Anthropic SDKs (see below) |
+| `POST /v1/messages/count_tokens` | A local estimate (no upstream call) |
+| `POST /v1/embeddings` | Passed to providers that offer embeddings; others are skipped |
+| `POST /v1/responses` | OpenAI Responses API, passed through to providers that offer it; others are skipped |
 | `GET /v1/models` | The model names this key may use |
 | `GET /healthz`, `GET /readyz` | Liveness and readiness (readiness turns off while draining) |
 | `GET/POST /admin/api/keys`, `GET/PATCH/DELETE /admin/api/keys/{name}`, `POST /admin/api/keys/{name}/rotate` | Manage virtual keys (see above) |
@@ -277,6 +288,25 @@ Response headers:
 - `X-Gateway-Cost-USD` (non-stream, when the provider reports cost)
 
 Errors always use the OpenAI shape: `{"error":{"message","type","param","code"}}`.
+
+## Claude Code and Anthropic SDKs
+
+Point them at Roundhouse with a virtual key:
+
+```bash
+export ANTHROPIC_BASE_URL=http://localhost:8080
+export ANTHROPIC_AUTH_TOKEN=rh-live_...
+```
+
+Model names resolve through `models` as usual, so `claude-sonnet-4-5` can be
+an alias that fails over from Anthropic to Bedrock or OpenRouter.
+
+- **To an `anthropic` provider:** requests pass through unchanged, including
+  prompt caching, extended thinking and `anthropic-beta` flags.
+- **To any other provider:** requests are translated to OpenAI chat and back.
+  Text, images, PDFs, tools and tool results, streaming and usage carry over.
+  Thinking blocks and `cache_control` are dropped, and Anthropic server tools
+  (such as web search) are refused.
 
 ## Security
 

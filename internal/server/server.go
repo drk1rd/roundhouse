@@ -18,7 +18,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/drk1rd/roundhouse/internal/admin"
-	"github.com/drk1rd/roundhouse/internal/api/openai"
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/budget"
@@ -27,7 +26,9 @@ import (
 	"github.com/drk1rd/roundhouse/internal/keys"
 	"github.com/drk1rd/roundhouse/internal/metrics"
 	"github.com/drk1rd/roundhouse/internal/pricing"
+	"github.com/drk1rd/roundhouse/internal/provider/anthropic"
 	"github.com/drk1rd/roundhouse/internal/provider/openaicompat"
+	"github.com/drk1rd/roundhouse/internal/proxy"
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
@@ -41,7 +42,7 @@ type Server struct {
 	cfg      *config.Config
 	log      *slog.Logger
 	keys     *auth.Store
-	api      *openai.Handler
+	api      *proxy.Handler
 	pools    map[string]*keys.Pool
 	health   *health.Registry
 	prices   *pricing.Catalog
@@ -81,7 +82,12 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 			labels[i] = k.Label
 		}
 		pools[name] = keys.NewPool(name, labels, policy, log)
-		ups[name] = openaicompat.New(name, p, pools[name])
+		switch p.Type {
+		case "anthropic":
+			ups[name] = anthropic.New(name, p, pools[name])
+		default: // openai_compat, azure_openai
+			ups[name] = openaicompat.New(name, p, pools[name])
+		}
 	}
 	rt, err := router.New(cfg.Models, ups)
 	if err != nil {
@@ -130,7 +136,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		prices:  prices,
 		metrics: m,
 		db:      opts.DB,
-		api: &openai.Handler{
+		api: &proxy.Handler{
 			Router: rt, Health: reg, Prices: prices, Sink: sinks, Log: log,
 			Limits: ratelimit.NewMemory(), Budgets: budgets,
 			MaxBodyBytes: cfg.Server.MaxBodyBytes, RetryBackoff: rel.RetryBackoff.D(),
@@ -198,6 +204,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/readyz", s.readyz)
 	mux.Handle("/v1/chat/completions", s.authed(method(http.MethodPost, s.api.ChatCompletions)))
 	mux.Handle("/v1/models", s.authed(method(http.MethodGet, s.api.Models)))
+	mux.Handle("/v1/embeddings", s.authed(method(http.MethodPost, s.api.Embeddings)))
+	mux.Handle("/v1/responses", s.authed(method(http.MethodPost, s.api.Responses)))
+	mux.Handle("/v1/messages", s.authed(method(http.MethodPost, s.api.Messages)))
+	mux.Handle("/v1/messages/count_tokens", s.authed(method(http.MethodPost, s.api.CountTokens)))
 	if !s.cfg.Server.AdminToken.Empty() {
 		mux.Handle("/admin/api/providers", s.admin(method(http.MethodGet, s.providersStatus)))
 		(&admin.Keys{Store: s.keys, DB: s.dbKeys, Budgets: s.budgets, Log: s.log}).Register(mux, s.admin)
@@ -289,7 +299,12 @@ func (s *Server) authed(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key, msg := s.keys.Authenticate(r)
 		if key == nil {
-			apierr.Write(w, apierr.Unauthorized(msg))
+			e := apierr.Unauthorized(msg)
+			if strings.HasPrefix(r.URL.Path, "/v1/messages") {
+				proxy.WriteAnthropicError(w, e) // Anthropic SDKs expect their own shape
+			} else {
+				apierr.Write(w, e)
+			}
 			return
 		}
 		info := reqctx.From(r.Context())

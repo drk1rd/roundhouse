@@ -96,6 +96,20 @@ providers:
     base_url: https://api.groq.com/openai/v1
     keys: [ "${GROQ_API_KEY}" ]
 
+  # Anthropic's own API. OpenAI-format requests are translated; requests to
+  # /v1/messages (e.g. from Claude Code) pass through untouched.
+  # anthropic:
+  #   type: anthropic
+  #   keys: [ "${ANTHROPIC_API_KEY}" ]
+  #   max_tokens: 8192            # used when an OpenAI-format request sets none
+
+  # Azure OpenAI: target models are deployment names.
+  # azure:
+  #   type: azure_openai
+  #   base_url: https://my-resource.openai.azure.com
+  #   api_version: "2024-10-21"
+  #   keys: [ "${AZURE_OPENAI_KEY}" ]
+
   # Self-hosted models work too (vLLM, Ollama, LM Studio...).
   # ollama:
   #   type: openai_compat

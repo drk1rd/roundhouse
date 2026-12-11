@@ -117,11 +117,17 @@ type Log struct {
 
 // Provider is one upstream account (base URL + key pool).
 type Provider struct {
-	Type     string            `yaml:"type"` // openai_compat
+	Type     string            `yaml:"type"` // openai_compat | azure_openai | anthropic | bedrock
 	BaseURL  string            `yaml:"base_url"`
 	Keys     []ProviderKey     `yaml:"keys"`
 	Headers  map[string]string `yaml:"headers"`
 	Timeouts ProviderTimeouts  `yaml:"timeouts"`
+	// APIVersion is Azure's api-version (default 2024-10-21) or the
+	// anthropic-version header (default 2023-06-01).
+	APIVersion string `yaml:"api_version"`
+	// MaxTokens is sent to Anthropic-format upstreams when an OpenAI-format
+	// request sets no limit (Anthropic requires one). Default 8192.
+	MaxTokens int `yaml:"max_tokens"`
 	// PricingSync loads prices and context windows from the provider:
 	// "openrouter" or "none". Default: openrouter for openrouter.ai URLs.
 	PricingSync string `yaml:"pricing_sync"`
@@ -347,6 +353,22 @@ func (c *Config) applyDefaults() {
 		if p.Timeouts.Connect == 0 {
 			p.Timeouts.Connect = Duration(DefaultConnectTimeout)
 		}
+		switch p.Type {
+		case "anthropic":
+			if p.BaseURL == "" {
+				p.BaseURL = "https://api.anthropic.com"
+			}
+			if p.APIVersion == "" {
+				p.APIVersion = "2023-06-01"
+			}
+		case "azure_openai":
+			if p.APIVersion == "" {
+				p.APIVersion = "2024-10-21"
+			}
+		}
+		if p.MaxTokens == 0 {
+			p.MaxTokens = 8192
+		}
 		p.BaseURL = strings.TrimRight(p.BaseURL, "/")
 		if p.PricingSync == "" {
 			p.PricingSync = "none"
@@ -441,8 +463,10 @@ func (c *Config) Validate() error {
 	for _, name := range sortedKeys(c.Providers) {
 		p := c.Providers[name]
 		where := "providers." + name
-		if p.Type != "openai_compat" {
-			add("%s.type: %q is not supported yet (supported: openai_compat)", where, p.Type)
+		switch p.Type {
+		case "openai_compat", "azure_openai", "anthropic":
+		default:
+			add("%s.type: %q is not supported (use openai_compat, azure_openai, anthropic or bedrock)", where, p.Type)
 		}
 		u, err := url.Parse(p.BaseURL)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {

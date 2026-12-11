@@ -1,0 +1,203 @@
+// Package proxy serves the client-facing model APIs: OpenAI chat
+// completions, embeddings and Responses, and Anthropic Messages. Each
+// endpoint is an op; authentication, limits, budgets, failover, streaming
+// and usage recording are shared.
+package proxy
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math"
+	"net"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/tidwall/gjson"
+
+	"github.com/drk1rd/roundhouse/internal/apierr"
+	"github.com/drk1rd/roundhouse/internal/auth"
+	"github.com/drk1rd/roundhouse/internal/budget"
+	"github.com/drk1rd/roundhouse/internal/health"
+	"github.com/drk1rd/roundhouse/internal/pricing"
+	"github.com/drk1rd/roundhouse/internal/ratelimit"
+	"github.com/drk1rd/roundhouse/internal/reqctx"
+	"github.com/drk1rd/roundhouse/internal/router"
+	"github.com/drk1rd/roundhouse/internal/usage"
+)
+
+// Limits on what is read from an upstream.
+const (
+	maxErrorBody    = 1 << 20
+	maxResponseBody = 64 << 20
+)
+
+// Handler serves the model endpoints.
+type Handler struct {
+	Router       *router.Router
+	Health       *health.Registry
+	Prices       *pricing.Catalog
+	Sink         usage.Sink
+	Limits       ratelimit.Limiter
+	Budgets      *budget.Tracker
+	Log          *slog.Logger
+	MaxBodyBytes int64
+	RetryBackoff time.Duration
+}
+
+// ChatCompletions handles POST /v1/chat/completions.
+func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) { h.serve(w, r, chatOp{}) }
+
+// Embeddings handles POST /v1/embeddings.
+func (h *Handler) Embeddings(w http.ResponseWriter, r *http.Request) { h.serve(w, r, embeddingsOp{}) }
+
+// Messages handles POST /v1/messages (Anthropic format).
+func (h *Handler) Messages(w http.ResponseWriter, r *http.Request) {
+	reqctx.From(r.Context()).AnthropicBeta = r.Header.Get("Anthropic-Beta")
+	h.serve(w, r, messagesOp{})
+}
+
+// Responses handles POST /v1/responses (OpenAI Responses API, passed through).
+func (h *Handler) Responses(w http.ResponseWriter, r *http.Request) { h.serve(w, r, responsesOp{}) }
+
+func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
+	start := time.Now()
+	info := reqctx.From(r.Context())
+
+	body, aerr := readBody(w, r, h.MaxBodyBytes)
+	if aerr != nil {
+		o.writeError(w, aerr)
+		return
+	}
+	model := gjson.GetBytes(body, "model")
+	if model.Type != gjson.String || model.Str == "" {
+		o.writeError(w, apierr.BadRequest("`model` is required and must be a string.").WithParam("model"))
+		return
+	}
+	if !info.Key.AllowsModel(model.Str) {
+		o.writeError(w, apierr.New(http.StatusForbidden, apierr.TypePermission, "model_not_allowed",
+			"This API key is not allowed to use the model `"+model.Str+"`.").WithParam("model"))
+		return
+	}
+	route, ok := h.Router.Resolve(model.Str)
+	if !ok {
+		o.writeError(w, apierr.ModelNotFound(model.Str))
+		return
+	}
+
+	rec := &usage.Record{
+		ID:             info.ID,
+		TraceID:        info.TraceID,
+		CreatedAt:      start,
+		VirtualKey:     info.Key.Name,
+		Tags:           info.Tags,
+		RequestedModel: model.Str,
+		Route:          route.Alias,
+		Endpoint:       o.name(),
+		Stream:         o.streams() && gjson.GetBytes(body, "stream").Bool(),
+		ClientIP:       clientIP(r),
+		UserAgent:      r.UserAgent(),
+	}
+	ex := &exec{
+		h: h, op: o, w: w, r: r, route: route, body: body, rec: rec, start: start,
+		wantUsage: gjson.GetBytes(body, "stream_options.include_usage").Bool(),
+	}
+
+	// Budget first, so a refused request doesn't use up rate limit.
+	lim := info.Key.Limits
+	if v := h.Budgets.Check(info.Key); !v.OK {
+		e := apierr.New(http.StatusTooManyRequests, apierr.TypeInsufficientQuota, "budget_exceeded", v.Message)
+		e.RetryAfter = ceilSeconds(v.RetryAfter)
+		h.refuse(w, o, rec, e, "budget_exceeded")
+		return
+	} else if v.Warning != "" {
+		w.Header().Set("X-Gateway-Budget-Warning", "This API key's "+v.Warning)
+	}
+	est := 0
+	if lim.TPM > 0 {
+		est = o.estimate(body)
+	}
+	d := h.Limits.Admit(info.Key.Name, lim.RPM, lim.TPM, est)
+	setRateHeaders(w.Header(), lim, d)
+	if !d.OK {
+		what := fmt.Sprintf("%d requests per minute", lim.RPM)
+		if d.Reason == "tpm" {
+			what = fmt.Sprintf("%d tokens per minute", lim.TPM)
+		}
+		e := apierr.New(http.StatusTooManyRequests, apierr.TypeRateLimit, "rate_limit_exceeded",
+			"Rate limit reached for this API key: "+what+". Try again later.")
+		e.RetryAfter = ceilSeconds(d.RetryAfter)
+		h.refuse(w, o, rec, e, "rate_limited_"+d.Reason)
+		return
+	}
+
+	ex.run()
+	if lim.TPM > 0 {
+		h.Limits.Settle(info.Key.Name, lim.TPM, int(rec.PromptTokens+rec.CompletionTokens)-est)
+	}
+	rec.Calls = ex.attempts
+	rec.Latency = time.Since(start)
+	if rec.CostSource == "" && rec.Provider != "" && rec.PromptTokens+rec.CompletionTokens > 0 {
+		if c, ok := h.Prices.Cost(rec.Provider, rec.UpstreamModel, rec.PromptTokens, rec.CompletionTokens, rec.CachedTokens); ok {
+			rec.CostUSD, rec.CostSource = c, "catalog"
+		}
+	}
+	h.Sink.Record(rec)
+}
+
+// refuse answers with e before any upstream call, and records the refusal
+// so operators can see which applications hit their limits.
+func (h *Handler) refuse(w http.ResponseWriter, o op, rec *usage.Record, e *apierr.Error, class string) {
+	o.writeError(w, e)
+	rec.Status, rec.HTTPStatus = usage.StatusError, e.Status
+	rec.ErrorClass, rec.ErrorMessage = class, e.Message
+	rec.Latency = time.Since(rec.CreatedAt)
+	h.Sink.Record(rec)
+}
+
+// setRateHeaders sets OpenAI-style x-ratelimit-* headers for limits in use.
+func setRateHeaders(h http.Header, l auth.Limits, d ratelimit.Decision) {
+	if l.RPM > 0 {
+		h.Set("X-Ratelimit-Limit-Requests", strconv.Itoa(l.RPM))
+		h.Set("X-Ratelimit-Remaining-Requests", strconv.Itoa(max(d.RemainingRequests, 0)))
+	}
+	if l.TPM > 0 {
+		h.Set("X-Ratelimit-Limit-Tokens", strconv.Itoa(l.TPM))
+		h.Set("X-Ratelimit-Remaining-Tokens", strconv.Itoa(max(d.RemainingTokens, 0)))
+	}
+}
+
+func ceilSeconds(d time.Duration) int { return int(math.Ceil(d.Seconds())) }
+
+func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, *apierr.Error) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return nil, apierr.New(http.StatusRequestEntityTooLarge, apierr.TypeInvalidRequest, "request_too_large",
+				"Request body is larger than "+strconv.FormatInt(limit, 10)+" bytes.")
+		}
+		return nil, apierr.BadRequest("Could not read the request body.")
+	}
+	if !gjson.ValidBytes(b) || !gjson.ParseBytes(b).IsObject() {
+		return nil, apierr.BadRequest("Request body must be a JSON object.")
+	}
+	return b, nil
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}

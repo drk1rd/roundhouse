@@ -188,7 +188,7 @@ var columns = []string{
 	"provider", "upstream_model", "provider_key", "attempts", "fallback_chain",
 	"status", "http_status", "error_class", "error_message", "stream", "ttft_ms",
 	"latency_ms", "prompt_tokens", "completion_tokens", "cached_tokens",
-	"reasoning_tokens", "cost_usd", "cost_source", "client_ip", "user_agent",
+	"reasoning_tokens", "cost_usd", "cost_source", "client_ip", "user_agent", "endpoint",
 }
 
 // insertAndRollUp moves the staged batch into requests, skipping ids that
@@ -290,7 +290,15 @@ func toRow(r *Record) ([]any, error) {
 		float32(r.Latency.Microseconds()) / 1000,
 		int32(r.PromptTokens), int32(r.CompletionTokens), int32(r.CachedTokens), //nolint:gosec // token counts fit
 		int32(r.ReasoningTokens), cost, r.CostSource, r.ClientIP, r.UserAgent, //nolint:gosec
+		endpoint(r.Endpoint),
 	}, nil
+}
+
+func endpoint(e string) string {
+	if e == "" {
+		return "chat"
+	}
+	return e
 }
 
 func parseUUID(s string) ([16]byte, error) {

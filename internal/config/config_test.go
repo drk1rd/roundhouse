@@ -86,7 +86,7 @@ func TestValidateRejectsBadConfig(t *testing.T) {
 	bad := `
 providers:
   p:
-    type: bedrock
+    type: carrier_pigeon
     base_url: https://x.example/v1?key=abc
     keys: []
     headers: { Authorization: "Bearer x" }
@@ -105,7 +105,7 @@ virtual_keys:
 		t.Fatal("expected errors")
 	}
 	for _, want := range []string{
-		"not supported yet", "query string", "at least one key", "credentials in keys",
+		"is not supported", "query string", "at least one key", "credentials in keys",
 		"one trailing", "unknown provider", "model: required", "64 hex", "duplicate \"a\"",
 		"is unknown", "weight: must be",
 	} {

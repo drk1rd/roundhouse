@@ -210,6 +210,7 @@ type Request struct {
 	Tags             map[string]any  `json:"tags"`
 	Model            string          `json:"model"`
 	Route            string          `json:"route"`
+	Endpoint         string          `json:"endpoint"`
 	Provider         string          `json:"provider"`
 	UpstreamModel    string          `json:"upstream_model"`
 	ProviderKey      string          `json:"provider_key"`
@@ -232,14 +233,14 @@ type Request struct {
 	UserAgent        string          `json:"user_agent,omitempty"`
 }
 
-const requestCols = `id::text, created_at, trace_id, virtual_key, tags, requested_model, route, provider,
+const requestCols = `id::text, created_at, trace_id, virtual_key, tags, requested_model, route, endpoint, provider,
 	upstream_model, provider_key, attempts, fallback_chain, status, http_status, error_class,
 	error_message, stream, ttft_ms, latency_ms, prompt_tokens, completion_tokens, cached_tokens,
 	reasoning_tokens, cost_usd::float8, cost_source, client_ip, user_agent`
 
 func scanRequest(row pgx.CollectableRow) (Request, error) {
 	var x Request
-	err := row.Scan(&x.ID, &x.CreatedAt, &x.TraceID, &x.Key, &x.Tags, &x.Model, &x.Route, &x.Provider,
+	err := row.Scan(&x.ID, &x.CreatedAt, &x.TraceID, &x.Key, &x.Tags, &x.Model, &x.Route, &x.Endpoint, &x.Provider,
 		&x.UpstreamModel, &x.ProviderKey, &x.Attempts, &x.Chain, &x.Status, &x.HTTPStatus, &x.ErrorClass,
 		&x.ErrorMessage, &x.Stream, &x.TTFTMS, &x.LatencyMS, &x.PromptTokens, &x.CompletionTokens,
 		&x.CachedTokens, &x.ReasoningTokens, &x.CostUSD, &x.CostSource, &x.ClientIP, &x.UserAgent)

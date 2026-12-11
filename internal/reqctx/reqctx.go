@@ -17,6 +17,9 @@ type Info struct {
 	TraceID string // the client's X-Request-Id, if trusted
 	Key     *auth.Key
 	Tags    map[string]string
+	// AnthropicBeta is the client's anthropic-beta header, forwarded to
+	// Anthropic upstreams on /v1/messages.
+	AnthropicBeta string
 }
 
 type ctxKey struct{}

@@ -27,15 +27,18 @@ type Step struct {
 	Delay      time.Duration // before the response headers
 	FirstDelay time.Duration // after headers, before the first event
 	DropAfter  int           // if > 0, close the connection after this many events
+	Named      bool          // also write "event: <type>" from each event's JSON type, as Anthropic does
 	HangAfter  int           // if > 0, go silent after this many events
 	Hang       bool          // never respond (until the client gives up)
 }
 
 // Request is what the fake received.
 type Request struct {
-	Model string
-	Auth  string
-	Body  []byte
+	Model  string
+	Auth   string
+	Body   []byte
+	Path   string // including the query string
+	Header http.Header
 }
 
 // Server is the fake upstream.
@@ -111,10 +114,14 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	model := gjson.GetBytes(body, "model").String()
 	s.mu.Lock()
-	s.requests = append(s.requests, Request{Model: model, Auth: r.Header.Get("Authorization"), Body: body})
+	auth := r.Header.Get("Authorization")
+	if auth == "" { // Anthropic and Azure put the key elsewhere
+		auth = r.Header.Get("X-Api-Key") + r.Header.Get("Api-Key")
+	}
+	s.requests = append(s.requests, Request{Model: model, Auth: auth, Body: body, Path: r.URL.RequestURI(), Header: r.Header.Clone()})
 	id := model
-	if _, ok := s.scripts[model+"\x00"+r.Header.Get("Authorization")]; ok {
-		id = model + "\x00" + r.Header.Get("Authorization")
+	if _, ok := s.scripts[model+"\x00"+auth]; ok {
+		id = model + "\x00" + auth
 	}
 	steps := s.scripts[id]
 	var st Step
@@ -184,6 +191,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			<-r.Context().Done()
 			return
 		}
+		if st.Named {
+			_, _ = io.WriteString(w, "event: "+gjson.Get(e, "type").Str+"\n")
+		}
 		_, _ = io.WriteString(w, "data: "+e+"\n\n")
 		_ = rc.Flush()
 	}
@@ -199,6 +209,32 @@ func sleep(r *http.Request, d time.Duration) bool {
 	case <-r.Context().Done():
 		return false
 	}
+}
+
+// AnthropicMessage builds an Anthropic Messages response body.
+func AnthropicMessage(text string, in, out int) string {
+	return fmt.Sprintf(`{"id":"msg_1","type":"message","role":"assistant","model":"claude","content":[{"type":"text","text":%q}],"stop_reason":"end_turn","usage":{"input_tokens":%d,"output_tokens":%d}}`, text, in, out)
+}
+
+// AnthropicStream builds a full Anthropic event stream (use with Named).
+func AnthropicStream(words ...string) []string {
+	ev := []string{
+		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude","content":[],"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`{"type":"ping"}`,
+	}
+	for _, w := range words {
+		ev = append(ev, fmt.Sprintf(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":%q}}`, w))
+	}
+	return append(ev,
+		`{"type":"content_block_stop","index":0}`,
+		fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":%d}}`, len(words)),
+		`{"type":"message_stop"}`)
+}
+
+// AnthropicError builds an Anthropic error body.
+func AnthropicError(typ, msg string) string {
+	return fmt.Sprintf(`{"type":"error","error":{"type":%q,"message":%q}}`, typ, msg)
 }
 
 // Chunk builds a chat.completion.chunk with some content.
