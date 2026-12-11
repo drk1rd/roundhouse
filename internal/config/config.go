@@ -226,6 +226,29 @@ type Server struct {
 	// (stored in the database). Keep it outside the database; at least 32
 	// random characters. Without it, providers can only be set in this file.
 	SecretKey secret.Secret `yaml:"secret_key"`
+	// SSO lets people sign in to the console with an OpenID Connect
+	// provider instead of the admin token, each with a role.
+	SSO *SSO `yaml:"sso"`
+}
+
+// SSO configures OpenID Connect sign-in to the console. Role lists hold
+// email addresses or globs ("*@example.com") and groups ("group:platform",
+// from the groups claim). The first list a person matches decides their
+// role; anyone else gets DefaultRole, or is refused if it is "none".
+type SSO struct {
+	Issuer         string        `yaml:"issuer"`
+	ClientID       string        `yaml:"client_id"`
+	ClientSecret   secret.Secret `yaml:"client_secret"`
+	RedirectURL    string        `yaml:"redirect_url"` // https://<host>/admin/sso/callback; default from the request
+	Scopes         []string      `yaml:"scopes"`       // default openid, email, profile
+	GroupsClaim    string        `yaml:"groups_claim"` // default groups
+	AllowedDomains []string      `yaml:"allowed_domains"`
+	Admins         []string      `yaml:"admins"`
+	Operators      []string      `yaml:"operators"`
+	Viewers        []string      `yaml:"viewers"`
+	DefaultRole    string        `yaml:"default_role"` // viewer (default), operator, admin or none
+	SessionTTL     Duration      `yaml:"session_ttl"`  // default 12h
+	ButtonLabel    string        `yaml:"button_label"` // default "Sign in with SSO"
 }
 
 // Log holds logging settings.
@@ -908,6 +931,27 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	if sso := c.Server.SSO; sso != nil {
+		if u, err := url.Parse(sso.Issuer); err != nil || u.Scheme == "" || u.Host == "" {
+			add("server.sso.issuer: must be the provider's issuer URL")
+		}
+		if sso.ClientID == "" {
+			add("server.sso.client_id: required")
+		}
+		if sso.RedirectURL != "" {
+			if u, err := url.Parse(sso.RedirectURL); err != nil || u.Host == "" || !strings.HasSuffix(u.Path, "/admin/sso/callback") {
+				add("server.sso.redirect_url: must be https://<this gateway>/admin/sso/callback")
+			}
+		}
+		switch sso.DefaultRole {
+		case "", "viewer", "operator", "admin", "none":
+		default:
+			add("server.sso.default_role: must be viewer, operator, admin or none")
+		}
+		if c.Server.SecretKey.Empty() && c.Server.AdminToken.Empty() {
+			add("server.sso: needs server.secret_key (or admin_token) to sign sessions")
+		}
+	}
 	for _, name := range sortedKeys(c.MCPServers) {
 		m := c.MCPServers[name]
 		where := fmt.Sprintf("mcp_servers[%q]", name)

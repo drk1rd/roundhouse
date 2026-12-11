@@ -28,10 +28,58 @@ Durations are written as `500ms`, `30s`, `10m`, `6h` or `90d`.
 | `max_body_bytes` | 32 MiB | Largest request body accepted. |
 | `shutdown_timeout` | `60s` | How long in-flight requests and streams get to finish on SIGTERM. |
 | `trust_request_id` | `false` | Use the client's `X-Request-Id` as the trace id in logs. |
-| `admin_token` | none | Turns on the admin API and the console. Use at least 32 random bytes (`openssl rand -hex 32`). |
-| `dashboard` | `true` | Serve the console at `/` (needs `admin_token`). |
+| `admin_token` | none | Turns on the admin API and the console, with the admin role. Use at least 32 random bytes (`openssl rand -hex 32`). |
+| `dashboard` | `true` | Serve the console at `/` (needs `admin_token` or `sso`). |
 | `metrics_token` | none | Turns on `GET /metrics`, protected by this bearer token. |
 | `secret_key` | none | Encrypts provider keys added from the console. At least 32 random characters (`openssl rand -hex 32`). Keep it outside the database and do not change it once keys are stored. |
+| `sso` | off | Sign in to the console with OpenID Connect. See below. |
+
+### Single sign-on
+
+```yaml
+server:
+  sso:
+    issuer: https://accounts.google.com      # or Okta, Entra ID, Keycloak, Auth0, Dex...
+    client_id: "${SSO_CLIENT_ID}"
+    client_secret: "${SSO_CLIENT_SECRET}"
+    redirect_url: https://llm.example.com/admin/sso/callback   # optional
+    allowed_domains: [ example.com ]
+    admins: [ "group:platform", "alice@example.com" ]
+    operators: [ "*@sre.example.com" ]
+    viewers: []
+    default_role: viewer                     # or none to refuse everyone not listed
+    session_ttl: 12h
+```
+
+Register `https://<gateway>/admin/sso/callback` as the redirect URI with
+your identity provider. If `redirect_url` is not set, it is built from the
+request's host. The flow is authorization code with PKCE; the ID token's
+signature, audience, expiry and nonce are checked, and unverified email
+addresses are refused.
+
+Role lists hold email addresses or globs (`*@example.com`) and groups
+(`group:name`, read from the `groups` claim, or `groups_claim`). The first
+list a person matches decides the role:
+
+| Role | Can |
+|---|---|
+| `viewer` | Read every page: overview, usage, request log (without stored prompts), provider health, settings. Change nothing. |
+| `operator` | Also read stored prompts and responses, create, change, rotate and revoke applications, and test providers and MCP servers. |
+| `admin` | Everything: providers, models, MCP servers, and the audit log. |
+
+The admin token keeps working as the admin role, for automation and as a
+way in if the identity provider is down; leave `admin_token` unset to allow
+SSO only. Sessions are a signed, HttpOnly cookie (signed with
+`secret_key`); changes are only accepted from the console's own origin.
+
+### Audit log
+
+Every change made through the admin API or the console, and every sign-in,
+is recorded with who made it, their role, the action, the result, the
+address it came from, and the request body with secrets (key values,
+headers, tokens) removed. Admins read it under **Access, Audit log** or at
+`GET /admin/api/audit?actor=&action=&before=`. It needs `database.url`;
+without it, entries go to the process log only.
 
 ## Managing providers and models from the console
 

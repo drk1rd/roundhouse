@@ -22,6 +22,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/admin"
 	"github.com/drk1rd/roundhouse/internal/alerts"
 	"github.com/drk1rd/roundhouse/internal/apierr"
+	"github.com/drk1rd/roundhouse/internal/audit"
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/budget"
 	"github.com/drk1rd/roundhouse/internal/cache"
@@ -39,6 +40,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
 	"github.com/drk1rd/roundhouse/internal/shared"
+	"github.com/drk1rd/roundhouse/internal/sso"
 	"github.com/drk1rd/roundhouse/internal/store"
 	"github.com/drk1rd/roundhouse/internal/usage"
 	"github.com/drk1rd/roundhouse/internal/version"
@@ -70,6 +72,8 @@ type Server struct {
 	writer          *usage.Writer
 	draining        atomic.Bool
 	mcp             *mcp.Gateway
+	sso             *sso.Provider // nil: admin token only
+	audit           *audit.Log
 }
 
 // Options are the parts built outside the server.
@@ -226,6 +230,15 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 	}
 	s.api.Router = s.router
 	s.mcp = s.newMCPGateway()
+	s.audit = &audit.Log{DB: opts.DB, Log: log}
+	if c := cfg.Server.SSO; c != nil {
+		signKey := cfg.Server.SecretKey.Reveal()
+		if signKey == "" {
+			signKey = cfg.Server.AdminToken.Reveal()
+		}
+		s.sso = sso.New(*c, signKey)
+		s.sso.OnLogin = s.auditLogin
+	}
 	// Start with the config file's providers and models; the database's are
 	// added once it is reachable (see Start).
 	t, err := s.build(context.Background(), nil, nil)
@@ -239,6 +252,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 // Start runs background jobs (price sync, partition maintenance) until ctx
 // ends.
 func (s *Server) Start(ctx context.Context) {
+	s.audit.Start(ctx)
 	go s.prices.Run(ctx, s.priceSources, s.cfg.Pricing.SyncInterval.D(), &http.Client{Timeout: 30 * time.Second})
 	go s.alerts.Run(ctx)
 	if s.clickhouse != nil {
@@ -332,7 +346,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/v1/messages", s.authed(method(http.MethodPost, s.api.Messages)))
 	mux.Handle("/v1/messages/count_tokens", s.authed(method(http.MethodPost, s.api.CountTokens)))
 	mux.Handle("/mcp", s.authed(s.mcp))
-	if !s.cfg.Server.AdminToken.Empty() {
+	if s.adminEnabled() {
+		s.registerAccess(mux)
 		mux.Handle("/admin/api/providers", s.admin(method(http.MethodGet, s.providersStatus)))
 		s.registerSettings(mux)
 		s.registerMCPSettings(mux)
@@ -346,7 +361,7 @@ func (s *Server) Handler() http.Handler {
 			mux.Handle("/admin/api/requests/", s.admin(http.HandlerFunc(noDB)))
 		}
 	}
-	if !s.cfg.Server.AdminToken.Empty() && *s.cfg.Server.Dashboard {
+	if s.adminEnabled() && *s.cfg.Server.Dashboard {
 		s.dashboard(mux)
 	}
 	if !s.cfg.Server.MetricsToken.Empty() {
@@ -457,11 +472,6 @@ func (s *Server) authed(next http.Handler) http.Handler {
 		info.Tags = mergeTags(key.Tags, r.Header.Get("X-Gateway-Tags"))
 		next.ServeHTTP(w, r)
 	})
-}
-
-// admin requires the admin token as a Bearer token.
-func (s *Server) admin(next http.Handler) http.Handler {
-	return s.bearer(s.cfg.Server.AdminToken.Reveal(), "admin", next)
 }
 
 // bearer requires a fixed token, compared in constant time.

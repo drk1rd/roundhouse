@@ -36,6 +36,8 @@ every application used and spent.
 - **MCP gateway.** One MCP endpoint in front of all your tool servers:
   credentials added by the gateway, tools limited per application, and
   every tool call logged.
+- **Single sign-on, roles and an audit log, free.** OpenID Connect sign-in
+  with viewer, operator and admin roles, and a record of every change.
 - **Three ways to connect.** Each application or tenant uses the shared URL
   with its own key, a private URL plus its key, or a private URL alone.
 - **Keys, limits and budgets.** A virtual key per application with model

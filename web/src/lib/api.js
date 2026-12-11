@@ -27,10 +27,12 @@ export function setUnauthorizedHandler(f) {
 }
 
 export async function api(path, { method = 'GET', body, token } = {}) {
+  const t = token ?? getToken()
   const res = await fetch(path, {
     method,
     headers: {
-      Authorization: `Bearer ${token ?? getToken()}`,
+      // Without a token, a single sign-on session cookie is used instead.
+      ...(t ? { Authorization: `Bearer ${t}` } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,

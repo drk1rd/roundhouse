@@ -10,15 +10,37 @@
   import ProviderSettings from './pages/ProviderSettings.svelte'
   import ModelSettings from './pages/ModelSettings.svelte'
   import MCPSettings from './pages/MCPSettings.svelte'
+  import Audit from './pages/Audit.svelte'
 
   const nav = [
     { group: 'Monitoring', items: [['overview', 'Overview', Overview], ['usage', 'Usage and cost', Usage], ['requests', 'Request log', Requests], ['providers', 'Provider health', Providers]] },
     { group: 'Configuration', items: [['connections', 'Providers', ProviderSettings], ['models', 'Models', ModelSettings], ['tools', 'MCP servers', MCPSettings]] },
-    { group: 'Access', items: [['keys', 'Applications', Keys]] },
+    { group: 'Access', items: [['keys', 'Applications', Keys], ['audit', 'Audit log', Audit]] },
   ]
   const pages = nav.flatMap((g) => g.items)
 
   let authed = $state(!!getToken())
+  let me = $state(null) // { actor, email, via, role }
+  let authCfg = $state({ sso: false, token: true, label: '' })
+  let visible = $derived(nav.map((g) => ({ ...g, items: g.items.filter((i) => i[0] !== 'audit' || me?.role === 'admin') })).filter((g) => g.items.length))
+  // Who is signed in: the admin token in this tab, or an SSO session cookie.
+  // Plain fetch, so a first visit doesn't show a "session ended" message.
+  async function whoami() {
+    const t = getToken()
+    try {
+      const r = await fetch('/admin/api/me', { headers: t ? { Authorization: `Bearer ${t}` } : {}, cache: 'no-store' })
+      if (r.ok) {
+        me = await r.json()
+        authed = true
+      } else if (!t) {
+        authed = false
+      }
+    } catch {
+      me = null
+    }
+  }
+  fetch('/admin/api/auth-config').then((r) => (r.ok ? r.json() : null)).then((c) => c && (authCfg = c)).catch(() => {})
+  whoami()
   let tokenInput = $state('')
   let loginError = $state('')
   let checking = $state(false)
@@ -63,14 +85,17 @@
       setToken(tokenInput.trim())
       tokenInput = ''
       authed = true
+      whoami()
     } catch (err) {
       loginError = err.status === 401 ? 'That admin token was not accepted.' : err.message
     } finally {
       checking = false
     }
   }
-  function logout() {
+  async function logout() {
+    if (me?.via === 'sso') await fetch('/admin/sso/logout', { method: 'POST' }).catch(() => {})
     clearToken()
+    me = null
     authed = false
   }
   let current = $derived(pages.find((p) => p[0] === route.page))
@@ -84,13 +109,20 @@
       <div class="brand-lg"><Logo size={22} /><span>Roundhouse</span></div>
       <div class="box">
         <h1>Sign in to the console</h1>
-        <p class="faint">Enter this gateway's admin token (<code>server.admin_token</code>).</p>
-        <label class="field">
-          Admin token
-          <input class="input" type="password" bind:value={tokenInput} autocomplete="current-password" required />
-        </label>
+        {#if authCfg.sso}
+          <a class="btn primary wide" href="/admin/sso/login">{authCfg.label || 'Sign in with SSO'}</a>
+          {#if authCfg.token}<div class="or faint small"><span>or with the admin token</span></div>{/if}
+        {:else}
+          <p class="faint">Enter this gateway's admin token (<code>server.admin_token</code>).</p>
+        {/if}
+        {#if authCfg.token}
+          <label class="field">
+            Admin token
+            <input class="input" type="password" bind:value={tokenInput} autocomplete="current-password" required />
+          </label>
+        {/if}
         {#if loginError}<div class="error-box" role="alert">{loginError}</div>{/if}
-        <button class="btn primary wide" disabled={checking || !tokenInput}>{checking ? 'Checking' : 'Sign in'}</button>
+        {#if authCfg.token}<button class="btn {authCfg.sso ? '' : 'primary'} wide" disabled={checking || !tokenInput}>{checking ? 'Checking' : 'Sign in with the token'}</button>{/if}
       </div>
       <p class="faint small center">The token is kept in this browser tab only.</p>
     </form>
@@ -106,11 +138,12 @@
       <span class="status {dbState} small">Database {health.database === 'not_configured' ? 'not configured' : health.database || '...'}</span>
       {#if health.redis && health.redis !== 'not_configured'}<span class="status {health.redis === 'ok' ? 'good' : 'critical'} small">Redis {health.redis}</span>{/if}
       {#if health.version}<span class="faint small mono">{health.version}</span>{/if}
+      {#if me}<span class="who small" title="Signed in {me.via === 'sso' ? 'with single sign-on' : 'with the admin token'}">{me.email || 'Admin token'} <span class="tag">{me.role}</span></span>{/if}
       <button class="btn ghost sm" onclick={logout}><Icon name="signout" size={13} />Sign out</button>
     </header>
     <aside>
       <nav aria-label="Main">
-        {#each nav as g}
+        {#each visible as g}
           <div class="group">{g.group}</div>
           {#each g.items as [id, label]}
             <a href="#/{id}" class:active={route.page === id} aria-current={route.page === id ? 'page' : undefined}>
@@ -138,6 +171,9 @@
   .brand-lg { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 15px; color: var(--text-strong); justify-content: center; }
   .wide { width: 100%; justify-content: center; height: 32px; }
   .center { text-align: center; margin: 0; }
+  .or { display: flex; align-items: center; gap: 8px; }
+  .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+  .who { color: var(--text-secondary); display: inline-flex; gap: 6px; align-items: center; }
 
   .shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); min-height: 100vh; }
   .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border); background: var(--surface-1); position: sticky; top: 0; z-index: 10; }

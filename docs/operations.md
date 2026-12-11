@@ -2,8 +2,10 @@
 
 ## Console
 
-Open the gateway's address in a browser and sign in with
-`server.admin_token`. The console is built into the binary.
+Open the gateway's address in a browser and sign in with single sign-on
+(if `server.sso` is set) or `server.admin_token`. The console is built into
+the binary. What each person can do depends on their
+[role](configuration.md#single-sign-on).
 
 | Page | |
 |---|---|
@@ -13,9 +15,12 @@ Open the gateway's address in a browser and sign in with
 | Provider health | Each provider key's state, requests in flight and last error, and each model's circuit. Refreshed every 10 seconds. |
 | Providers | Add providers and keys, test keys, see which models use each provider. No restart. |
 | Models | Create model names and their ordered targets, strategies, timeouts and caching. No restart. |
-| Applications | One entry per application or tenant: its key, how it connects (shared URL, private URL with key, private URL only), limits, budgets and spend. Create, edit, rotate and revoke. |
+| MCP servers | Add MCP servers and their credentials, see their tools and connection state. See [MCP gateway](mcp.md). |
+| Applications | One entry per application or tenant: its key, how it connects (shared URL, private URL with key, private URL only), allowed models and MCP tools, limits, budgets and spend. Create, edit, rotate and revoke. |
+| Audit log | Who changed what, and every sign-in. Admins only. |
 
-The token is kept only in the browser tab's session storage. Pages are
+The admin token is kept only in the browser tab's session storage; an SSO
+session is an HttpOnly cookie. Pages are
 served with a strict Content-Security-Policy and load nothing from other
 origins. Set `server.dashboard: false` to turn the console off and keep the
 admin API.
