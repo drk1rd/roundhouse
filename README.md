@@ -1,3 +1,5 @@
+<p><img src="site/favicon.svg" width="64" height="64" alt="Roundhouse"></p>
+
 # Roundhouse
 
 A self-hosted gateway for every LLM call your applications make.
