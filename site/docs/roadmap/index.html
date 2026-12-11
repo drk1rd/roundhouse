@@ -52,22 +52,32 @@ change between minor versions; changes are listed in the
 <a href="https://github.com/drk1rd/roundhouse/blob/main/CHANGELOG.md">changelog</a>.</p>
 <h2 id="planned">Planned<a class="anchor" href="#planned" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>MCP gateway.</strong> One endpoint for MCP tool servers, with per-key access,
-usage records and audit of tool calls.</li>
-<li><strong>Semantic cache.</strong> Answer near-identical prompts from the cache, with a
-similarity threshold per model.</li>
-<li><strong>Response guardrails.</strong> Check model output as well as requests.</li>
-<li><strong>Helm chart</strong> and Kubernetes examples.</li>
-<li><strong>More native providers.</strong> Google Vertex AI and Gemini's own API, with
-their own authentication.</li>
-<li><strong>Single sign-on for the console</strong> (OIDC) and admin roles.</li>
-<li><strong>Per-key provider pinning</strong>: limit a key to certain providers, for data
-residency.</li>
+<li><strong>Per-key provider pinning</strong>: limit an application to certain
+providers, for data residency.</li>
+<li><strong>Gemini's own API</strong>, with its own authentication. Gemini works today
+through its OpenAI-compatible endpoint (see <a href="/docs/providers/">providers</a>),
+and through Vertex AI.</li>
+</ul>
+<h2 id="shipped-in-v020">Shipped in v0.2.0<a class="anchor" href="#shipped-in-v020" aria-label="Link to this section">#</a></h2>
+<p>Items that were on this list and are now in the release:</p>
+<ul>
+<li><strong>MCP gateway</strong>: one endpoint for MCP tool servers, with tool access per
+application and every call recorded. See <a href="/docs/mcp/">MCP gateway</a>.</li>
+<li><strong>Semantic cache</strong>, with a similarity threshold per model. See
+<a href="/docs/configuration/#semantic-cache">semantic cache</a>.</li>
+<li><strong>Response guardrails</strong>: checks on model output as well as requests. See
+<a href="/docs/configuration/#guardrails">guardrails</a>.</li>
+<li><strong>Helm chart</strong> for Kubernetes. See <a href="/docs/deployment/">deployment</a>.</li>
+<li><strong>Google Vertex AI</strong> as a native provider, with service-account
+authentication. See <a href="/docs/providers/#google-vertex-ai">providers</a>.</li>
+<li><strong>Single sign-on for the console</strong> (OpenID Connect), with viewer,
+operator and admin roles and an audit log. See
+<a href="/docs/configuration/#single-sign-on">single sign-on</a>.</li>
 </ul>
 <h2 id="not-planned">Not planned<a class="anchor" href="#not-planned" aria-label="Link to this section">#</a></h2>
 <ul>
-<li>Prompt management or a playground. Roundhouse sits between applications
-and providers and keeps out of the application's own logic.</li>
+<li>A playground. Roundhouse sits between applications and providers and
+keeps out of the application's own logic.</li>
 <li>A hosted version. Roundhouse is meant to run in your own infrastructure.</li>
 </ul>
 <p>Suggestions are welcome as GitHub issues.</p>
@@ -76,7 +86,7 @@ and providers and keeps out of the application's own logic.</li>
 <nav class="pn" aria-label="Previous and next"><a class="prev" href="/docs/benchmarks/"><span>Previous</span>Benchmarks</a></nav>
 <p class="meta">Updated 2026-12-11 · <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/roadmap.md">Edit this page on GitHub</a></p>
 </main>
-<aside class="toc"><b>On this page</b><nav aria-label="On this page"><a href="#planned">Planned</a><a href="#not-planned">Not planned</a></nav></aside>
+<aside class="toc"><b>On this page</b><nav aria-label="On this page"><a href="#planned">Planned</a><a href="#shipped-in-v020">Shipped in v0.2.0</a><a href="#not-planned">Not planned</a></nav></aside>
 </div>
 <footer class="ft"><div class="in">
   <div><a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a><p>The open-source LLM gateway, written in Go. Apache-2.0, with nothing held back for a paid tier.</p></div>
