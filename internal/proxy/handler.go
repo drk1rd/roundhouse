@@ -20,6 +20,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/budget"
+	"github.com/drk1rd/roundhouse/internal/cache"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/pricing"
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
@@ -45,6 +46,7 @@ type Handler struct {
 	Log          *slog.Logger
 	MaxBodyBytes int64
 	RetryBackoff time.Duration
+	Cache        cache.Store // nil: caching off everywhere
 }
 
 // ChatCompletions handles POST /v1/chat/completions.
@@ -133,7 +135,24 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 		return
 	}
 
+	ckey, cmode, hit := h.cacheLookup(r, o, route, rec, body)
+	switch cmode {
+	case cacheHit:
+		if lim.TPM > 0 {
+			h.Limits.Settle(info.Key.Name, lim.TPM, -est) // no tokens used
+		}
+		h.serveCached(w, rec, hit)
+		return
+	case cacheMiss:
+		w.Header().Set("X-Gateway-Cache", "miss")
+	case cacheRefresh:
+		w.Header().Set("X-Gateway-Cache", "refresh")
+	}
+
 	ex.run()
+	if cmode == cacheMiss || cmode == cacheRefresh {
+		h.cacheStore(r, route, rec, ex.okBody, ckey)
+	}
 	if lim.TPM > 0 {
 		h.Limits.Settle(info.Key.Name, lim.TPM, int(rec.PromptTokens+rec.CompletionTokens)-est)
 	}

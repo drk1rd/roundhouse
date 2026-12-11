@@ -40,6 +40,7 @@ type exec struct {
 	attempts  int           // upstream calls made (skipped targets don't count)
 	aStart    time.Time     // start of the current attempt
 	firstByte time.Duration // current attempt: TTFT (stream) or full latency
+	okBody    []byte        // the successful non-stream body, for the cache
 }
 
 // attempt makes one upstream call. done means a response (success, or a
@@ -123,6 +124,7 @@ func (ex *exec) finishJSON(ctx context.Context, resp *provider.Response) (bool, 
 	}
 	ex.w.WriteHeader(http.StatusOK)
 	_, _ = ex.w.Write(b)
+	ex.okBody = b
 	ex.rec.Status, ex.rec.HTTPStatus = usage.StatusOK, http.StatusOK
 	return true, nil
 }

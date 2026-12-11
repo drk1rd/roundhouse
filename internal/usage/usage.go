@@ -68,6 +68,7 @@ type Record struct {
 
 	ClientIP  string
 	UserAgent string
+	CacheHit  bool // served from the response cache, no upstream call
 }
 
 // FellBack reports whether the request needed anything other than its

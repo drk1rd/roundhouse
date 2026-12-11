@@ -188,7 +188,7 @@ var columns = []string{
 	"provider", "upstream_model", "provider_key", "attempts", "fallback_chain",
 	"status", "http_status", "error_class", "error_message", "stream", "ttft_ms",
 	"latency_ms", "prompt_tokens", "completion_tokens", "cached_tokens",
-	"reasoning_tokens", "cost_usd", "cost_source", "client_ip", "user_agent", "endpoint",
+	"reasoning_tokens", "cost_usd", "cost_source", "client_ip", "user_agent", "endpoint", "cache_hit",
 }
 
 // insertAndRollUp moves the staged batch into requests, skipping ids that
@@ -202,14 +202,15 @@ WITH ins AS (
 ), hourly AS (
 	INSERT INTO usage_hourly AS u (hour, virtual_key, requested_model, provider, upstream_model,
 		requests, errors, fallbacks, stream_requests, prompt_tokens, completion_tokens,
-		cached_tokens, reasoning_tokens, cost_usd, latency_ms_sum, ttft_ms_sum)
+		cached_tokens, reasoning_tokens, cost_usd, latency_ms_sum, ttft_ms_sum, cache_hits)
 	SELECT date_trunc('hour', created_at), virtual_key, requested_model, provider, upstream_model,
 		count(*),
 		count(*) FILTER (WHERE status IN ('error', 'partial')),
 		count(*) FILTER (WHERE jsonb_array_length(fallback_chain) > 1),
 		count(*) FILTER (WHERE stream),
 		sum(prompt_tokens), sum(completion_tokens), sum(cached_tokens), sum(reasoning_tokens),
-		coalesce(sum(cost_usd), 0), sum(latency_ms), coalesce(sum(ttft_ms), 0)
+		coalesce(sum(cost_usd), 0), sum(latency_ms), coalesce(sum(ttft_ms), 0),
+		count(*) FILTER (WHERE cache_hit)
 	FROM ins GROUP BY 1, 2, 3, 4, 5
 	ON CONFLICT (hour, virtual_key, requested_model, provider, upstream_model) DO UPDATE SET
 		requests = u.requests + EXCLUDED.requests,
@@ -222,7 +223,8 @@ WITH ins AS (
 		reasoning_tokens = u.reasoning_tokens + EXCLUDED.reasoning_tokens,
 		cost_usd = u.cost_usd + EXCLUDED.cost_usd,
 		latency_ms_sum = u.latency_ms_sum + EXCLUDED.latency_ms_sum,
-		ttft_ms_sum = u.ttft_ms_sum + EXCLUDED.ttft_ms_sum
+		ttft_ms_sum = u.ttft_ms_sum + EXCLUDED.ttft_ms_sum,
+		cache_hits = u.cache_hits + EXCLUDED.cache_hits
 )
 INSERT INTO usage_hourly_tags AS t (hour, tag_key, tag_value, virtual_key,
 	requests, errors, prompt_tokens, completion_tokens, cost_usd)
@@ -290,7 +292,7 @@ func toRow(r *Record) ([]any, error) {
 		float32(r.Latency.Microseconds()) / 1000,
 		int32(r.PromptTokens), int32(r.CompletionTokens), int32(r.CachedTokens), //nolint:gosec // token counts fit
 		int32(r.ReasoningTokens), cost, r.CostSource, r.ClientIP, r.UserAgent, //nolint:gosec
-		endpoint(r.Endpoint),
+		endpoint(r.Endpoint), r.CacheHit,
 	}, nil
 }
 

@@ -152,6 +152,14 @@ models:
       idle: 60s                  # streams: max gap between tokens
       total: 10m                 # whole request, all attempts
 
+  # Exact-match response cache: identical non-streaming requests within the
+  # TTL are answered without calling a provider (no tokens, no cost).
+  # scope: key (default) keeps each application's answers to itself;
+  # global shares them. Clients can send X-Gateway-Cache: no-store or refresh.
+  classify:
+    targets: [ { provider: openai, model: gpt-5-mini } ]
+    cache: { ttl: 24h }
+
   fast:
     strategy: lowest_latency
     targets:

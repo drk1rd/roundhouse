@@ -60,6 +60,7 @@ type UsageRow struct {
 	CostUSD          float64        `json:"cost_usd"`
 	AvgLatencyMS     float64        `json:"avg_latency_ms"`
 	AvgTTFTMS        float64        `json:"avg_ttft_ms,omitempty"`
+	CacheHits        int64          `json:"cache_hits"`
 }
 
 func (h *Handler) usage(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +93,7 @@ func (h *Handler) usage(w http.ResponseWriter, r *http.Request) {
 	sel := `sum(requests), sum(errors), sum(fallbacks), sum(prompt_tokens), sum(completion_tokens),
 		sum(cached_tokens), sum(reasoning_tokens), sum(cost_usd)::float8,
 		coalesce(sum(latency_ms_sum) / nullif(sum(requests), 0), 0),
-		coalesce(sum(ttft_ms_sum) / nullif(sum(stream_requests), 0), 0)`
+		coalesce(sum(ttft_ms_sum) / nullif(sum(stream_requests), 0), 0), sum(cache_hits)`
 	sql := "SELECT "
 	if len(exprs) > 0 {
 		sql += strings.Join(exprs, ", ") + ", "
@@ -121,11 +122,12 @@ func (h *Handler) usage(w http.ResponseWriter, r *http.Request) {
 		var u UsageRow
 		var reqs, errs, fb, pt, ct, cached, reasoning *int64
 		var cost *float64
+		var hits *int64
 		dest := make([]any, 0, len(names)+10)
 		for i := range groupVals {
 			dest = append(dest, &groupVals[i])
 		}
-		dest = append(dest, &reqs, &errs, &fb, &pt, &ct, &cached, &reasoning, &cost, &u.AvgLatencyMS, &u.AvgTTFTMS)
+		dest = append(dest, &reqs, &errs, &fb, &pt, &ct, &cached, &reasoning, &cost, &u.AvgLatencyMS, &u.AvgTTFTMS, &hits)
 		if err := rows.Scan(dest...); err != nil {
 			h.dbError(w, err)
 			return
@@ -136,6 +138,7 @@ func (h *Handler) usage(w http.ResponseWriter, r *http.Request) {
 		u.Requests, u.Errors, u.Fallbacks = *reqs, *errs, *fb
 		u.PromptTokens, u.CompletionTokens, u.CachedTokens, u.ReasoningTokens = *pt, *ct, *cached, *reasoning
 		u.CostUSD = *cost
+		u.CacheHits = *hits
 		u.AvgLatencyMS, u.AvgTTFTMS = round1(u.AvgLatencyMS), round1(u.AvgTTFTMS)
 		u.Group = map[string]any{}
 		for i, n := range names {
@@ -211,6 +214,7 @@ type Request struct {
 	Model            string          `json:"model"`
 	Route            string          `json:"route"`
 	Endpoint         string          `json:"endpoint"`
+	CacheHit         bool            `json:"cache_hit"`
 	Provider         string          `json:"provider"`
 	UpstreamModel    string          `json:"upstream_model"`
 	ProviderKey      string          `json:"provider_key"`
@@ -233,14 +237,14 @@ type Request struct {
 	UserAgent        string          `json:"user_agent,omitempty"`
 }
 
-const requestCols = `id::text, created_at, trace_id, virtual_key, tags, requested_model, route, endpoint, provider,
+const requestCols = `id::text, created_at, trace_id, virtual_key, tags, requested_model, route, endpoint, cache_hit, provider,
 	upstream_model, provider_key, attempts, fallback_chain, status, http_status, error_class,
 	error_message, stream, ttft_ms, latency_ms, prompt_tokens, completion_tokens, cached_tokens,
 	reasoning_tokens, cost_usd::float8, cost_source, client_ip, user_agent`
 
 func scanRequest(row pgx.CollectableRow) (Request, error) {
 	var x Request
-	err := row.Scan(&x.ID, &x.CreatedAt, &x.TraceID, &x.Key, &x.Tags, &x.Model, &x.Route, &x.Endpoint, &x.Provider,
+	err := row.Scan(&x.ID, &x.CreatedAt, &x.TraceID, &x.Key, &x.Tags, &x.Model, &x.Route, &x.Endpoint, &x.CacheHit, &x.Provider,
 		&x.UpstreamModel, &x.ProviderKey, &x.Attempts, &x.Chain, &x.Status, &x.HTTPStatus, &x.ErrorClass,
 		&x.ErrorMessage, &x.Stream, &x.TTFTMS, &x.LatencyMS, &x.PromptTokens, &x.CompletionTokens,
 		&x.CachedTokens, &x.ReasoningTokens, &x.CostUSD, &x.CostSource, &x.ClientIP, &x.UserAgent)

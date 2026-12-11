@@ -172,6 +172,17 @@ The token is kept only in the browser tab (`sessionStorage`). Pages are
 served with a strict Content-Security-Policy. Set `server.dashboard: false`
 to turn the dashboard off.
 
+## Response cache
+
+Turn it on per model with `cache: { ttl: 1h }`. Identical non-streaming
+requests (chat, embeddings, messages) within the TTL are answered from
+memory: no provider call, no tokens, no cost. By default each virtual key
+has its own cache, so applications never see each other's answers;
+`scope: global` shares them. Responses say `X-Gateway-Cache: hit` or `miss`.
+Clients can send `X-Gateway-Cache: no-store` to skip the cache, or
+`refresh` to fetch a fresh answer and store it. Hits are recorded in usage
+history (`cache_hit`). Size is bounded by `cache.max_bytes` (default 256 MiB).
+
 ## Keys, limits and budgets
 
 Each application gets its own **virtual key** (`rh-live_...`). A key can be

@@ -30,6 +30,21 @@ type Config struct {
 	Database    Database            `yaml:"database"`
 	Usage       Usage               `yaml:"usage"`
 	Pricing     Pricing             `yaml:"pricing"`
+	Cache       Cache               `yaml:"cache"`
+}
+
+// Cache bounds the response cache. Caching itself is turned on per model.
+type Cache struct {
+	MaxBytes      int64 `yaml:"max_bytes"`       // default 256 MiB
+	MaxEntryBytes int64 `yaml:"max_entry_bytes"` // default 1 MiB
+}
+
+// ModelCache turns on exact-match caching of non-streaming responses.
+type ModelCache struct {
+	TTL Duration `yaml:"ttl"`
+	// Scope: key (default) shares cached answers only within one virtual
+	// key; global shares them across all keys.
+	Scope string `yaml:"scope"`
 }
 
 // Database is the Postgres connection for usage history. Optional: without
@@ -186,6 +201,7 @@ type Model struct {
 	Targets  []Target      `yaml:"targets"`
 	Retry    Retry         `yaml:"retry"`
 	Timeouts ModelTimeouts `yaml:"timeouts"`
+	Cache    *ModelCache   `yaml:"cache"`
 }
 
 // Target is one (provider, upstream model) pair.
@@ -338,6 +354,12 @@ func (c *Config) applyDefaults() {
 		u.LogRequests = &t
 	}
 	setDur(&c.Pricing.SyncInterval, 6*time.Hour)
+	if c.Cache.MaxBytes == 0 {
+		c.Cache.MaxBytes = 256 << 20
+	}
+	if c.Cache.MaxEntryBytes == 0 {
+		c.Cache.MaxEntryBytes = 1 << 20
+	}
 	if c.Database.MaxConns == 0 {
 		c.Database.MaxConns = 10
 	}
@@ -571,6 +593,14 @@ func (c *Config) Validate() error {
 			}
 			if strings.Contains(t.Model, "$1") && !strings.HasSuffix(name, "*") {
 				add("%s.targets[%d].model: $1 only works in a wildcard alias", where, i)
+			}
+		}
+		if mc := m.Cache; mc != nil {
+			if mc.TTL.D() <= 0 {
+				add("%s.cache.ttl: required, e.g. 1h", where)
+			}
+			if mc.Scope != "" && mc.Scope != "key" && mc.Scope != "global" {
+				add("%s.cache.scope: must be key or global", where)
 			}
 		}
 		if m.Retry.MaxAttempts < 1 || m.Retry.MaxAttempts > 20 {

@@ -22,6 +22,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/budget"
+	"github.com/drk1rd/roundhouse/internal/cache"
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/keys"
@@ -118,6 +119,15 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 
 	m := metrics.New()
 	m.WatchState(pools, reg)
+	var respCache cache.Store
+	for _, md := range cfg.Models {
+		if md.Cache != nil {
+			mem := cache.NewMemory(cfg.Cache.MaxBytes, cfg.Cache.MaxEntryBytes)
+			m.WatchCache(mem.Stats)
+			respCache = mem
+			break
+		}
+	}
 	keyStore := auth.NewStore(cfg.VirtualKeys, log)
 	budgets := budget.New(opts.DB, log)
 	var dbKeys *auth.DBKeys
@@ -149,7 +159,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		db:      opts.DB,
 		api: &proxy.Handler{
 			Router: rt, Health: reg, Prices: prices, Sink: sinks, Log: log,
-			Limits: ratelimit.NewMemory(), Budgets: budgets,
+			Limits: ratelimit.NewMemory(), Budgets: budgets, Cache: respCache,
 			MaxBodyBytes: cfg.Server.MaxBodyBytes, RetryBackoff: rel.RetryBackoff.D(),
 		},
 	}, nil

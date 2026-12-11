@@ -13,6 +13,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/drk1rd/roundhouse/internal/cache"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/keys"
 	"github.com/drk1rd/roundhouse/internal/usage"
@@ -117,6 +118,23 @@ func (m *Metrics) WatchWriter(w *usage.Writer) {
 	c("roundhouse_usage_replayed_total", "Spilled usage records written later.", func() float64 { return float64(w.Replayed.Load()) })
 	c("roundhouse_usage_failed_batches_total", "Batches that failed after retries.", func() float64 { return float64(w.FailedBatches.Load()) })
 	c("roundhouse_usage_lost_total", "Usage records that could not be stored at all.", func() float64 { return float64(w.Lost.Load()) })
+}
+
+// WatchCache exports the response cache's counters.
+func (m *Metrics) WatchCache(stats func() cache.Stats) {
+	g := func(name, help string, f func(cache.Stats) float64, counter bool) {
+		fn := func() float64 { return f(stats()) }
+		if counter {
+			m.Registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{Name: name, Help: help}, fn))
+		} else {
+			m.Registry.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: name, Help: help}, fn))
+		}
+	}
+	g("roundhouse_cache_entries", "Responses in the cache.", func(s cache.Stats) float64 { return float64(s.Entries) }, false)
+	g("roundhouse_cache_bytes", "Bytes used by the cache.", func(s cache.Stats) float64 { return float64(s.Bytes) }, false)
+	g("roundhouse_cache_hits_total", "Cache hits.", func(s cache.Stats) float64 { return float64(s.Hits) }, true)
+	g("roundhouse_cache_misses_total", "Cache misses.", func(s cache.Stats) float64 { return float64(s.Misses) }, true)
+	g("roundhouse_cache_evictions_total", "Entries evicted to make room.", func(s cache.Stats) float64 { return float64(s.Evicted) }, true)
 }
 
 // Handler serves /metrics.
