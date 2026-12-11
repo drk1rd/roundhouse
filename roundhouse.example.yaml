@@ -110,6 +110,16 @@ providers:
   #   api_version: "2024-10-21"
   #   keys: [ "${AZURE_OPENAI_KEY}" ]
 
+  # Amazon Bedrock (Converse API). Target models are Bedrock model ids or
+  # inference profiles, e.g. us.anthropic.claude-sonnet-4-5-20250929-v1:0.
+  # bedrock-us:
+  #   type: bedrock
+  #   region: us-east-1
+  #   auth: { mode: iam_role }      # iam_role | env | profile | static
+  #   # base_url: https://vpce-...  # optional VPC endpoint
+  #   prices:                       # Bedrock isn't in the synced catalogue
+  #     us.anthropic.claude-sonnet-4-5-20250929-v1:0: { input: 3, output: 15, cached_input: 0.3 }
+
   # Self-hosted models work too (vLLM, Ollama, LM Studio...).
   # ollama:
   #   type: openai_compat

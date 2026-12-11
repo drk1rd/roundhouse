@@ -122,6 +122,9 @@ type Provider struct {
 	Keys     []ProviderKey     `yaml:"keys"`
 	Headers  map[string]string `yaml:"headers"`
 	Timeouts ProviderTimeouts  `yaml:"timeouts"`
+	// Region and Auth are for bedrock.
+	Region string      `yaml:"region"`
+	Auth   BedrockAuth `yaml:"auth"`
 	// APIVersion is Azure's api-version (default 2024-10-21) or the
 	// anthropic-version header (default 2023-06-01).
 	APIVersion string `yaml:"api_version"`
@@ -134,6 +137,18 @@ type Provider struct {
 	// Prices are fixed prices per million tokens, by upstream model name.
 	// They override synced prices.
 	Prices map[string]ModelPrice `yaml:"prices"`
+}
+
+// BedrockAuth says where AWS credentials come from.
+type BedrockAuth struct {
+	// Mode: iam_role (default) or env use the SDK's default chain
+	// (environment, web identity, ECS task role, EC2 instance role);
+	// profile uses a shared config profile; static uses the keys below.
+	Mode            string        `yaml:"mode"`
+	Profile         string        `yaml:"profile"`
+	AccessKeyID     secret.Secret `yaml:"access_key_id"`
+	SecretAccessKey secret.Secret `yaml:"secret_access_key"`
+	SessionToken    secret.Secret `yaml:"session_token"`
 }
 
 // ProviderTimeouts are transport-level limits.
@@ -465,17 +480,39 @@ func (c *Config) Validate() error {
 		where := "providers." + name
 		switch p.Type {
 		case "openai_compat", "azure_openai", "anthropic":
+		case "bedrock":
+			if p.Region == "" {
+				add("%s.region: required for bedrock", where)
+			}
+			switch p.Auth.Mode {
+			case "", "iam_role", "env":
+			case "profile":
+				if p.Auth.Profile == "" {
+					add("%s.auth.profile: required with mode profile", where)
+				}
+			case "static":
+				if p.Auth.AccessKeyID.Empty() || p.Auth.SecretAccessKey.Empty() {
+					add("%s.auth: access_key_id and secret_access_key are required with mode static", where)
+				}
+			default:
+				add("%s.auth.mode: must be iam_role, env, profile or static", where)
+			}
 		default:
 			add("%s.type: %q is not supported (use openai_compat, azure_openai, anthropic or bedrock)", where, p.Type)
 		}
 		u, err := url.Parse(p.BaseURL)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		if p.Type == "bedrock" && p.BaseURL == "" {
+			// The SDK picks the regional endpoint.
+		} else if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			add("%s.base_url: must be an http(s) URL", where)
 		} else if u.RawQuery != "" {
 			add("%s.base_url: must not contain a query string (keys never go in URLs)", where)
 		}
-		if len(p.Keys) == 0 {
+		if len(p.Keys) == 0 && p.Type != "bedrock" {
 			add("%s.keys: at least one key is required", where)
+		}
+		if len(p.Keys) > 0 && p.Type == "bedrock" {
+			add("%s.keys: bedrock uses AWS credentials (auth), not keys", where)
 		}
 		labels := map[string]bool{}
 		for i, k := range p.Keys {

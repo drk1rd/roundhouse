@@ -175,3 +175,23 @@ func TestKeysOnlyInDatabase(t *testing.T) {
 		t.Fatalf("keys managed via API should be allowed: %v", err)
 	}
 }
+
+func TestBedrockProvider(t *testing.T) {
+	e := env(map[string]string{"OR_KEY_1": "a", "OR_KEY_2": "b"})
+	ok := strings.Replace(base, "providers:\n", "providers:\n  br:\n    type: bedrock\n    region: us-east-1\n", 1)
+	if _, err := Parse([]byte(ok), e); err != nil {
+		t.Fatalf("bedrock with the default credential chain: %v", err)
+	}
+	for cfg, want := range map[string]string{
+		"  br:\n    type: bedrock\n":                                             "region: required",
+		"  br:\n    type: bedrock\n    region: x\n    keys: [ k ]\n":             "AWS credentials",
+		"  br:\n    type: bedrock\n    region: x\n    auth: { mode: static }\n":  "access_key_id and secret_access_key",
+		"  br:\n    type: bedrock\n    region: x\n    auth: { mode: profile }\n": "auth.profile: required",
+		"  br:\n    type: bedrock\n    region: x\n    auth: { mode: magic }\n":   "auth.mode",
+	} {
+		_, err := Parse([]byte(strings.Replace(base, "providers:\n", "providers:\n"+cfg, 1)), e)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want %q, got %v", cfg, want, err)
+		}
+	}
+}

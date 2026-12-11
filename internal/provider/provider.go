@@ -78,7 +78,7 @@ func Classify(status int, code, msg string) Class {
 	lc := strings.ToLower(code + " " + msg)
 	switch {
 	case containsAny(lc, "context_length", "context length", "maximum context", "context window",
-		"prompt is too long", "too many tokens", "reduce the length"):
+		"prompt is too long", "input is too long", "too many tokens", "reduce the length"):
 		return ClassContextLength
 	case containsAny(lc, "content_filter", "content_policy", "content policy", "safety system"):
 		return ClassContentFilter

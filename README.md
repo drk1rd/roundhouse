@@ -9,11 +9,12 @@ and route any model name to any provider, with automatic failover.
 > In a railway roundhouse, every engine comes home to one central building,
 > and its turntable sends each one out on whichever track it needs.
 
-> **Status: early development (milestone M4).** Routing strategies,
-> streaming, failover across keys, models and providers, circuit breakers,
-> usage history in Postgres, cost tracking, Prometheus metrics,
-> per-application keys with rate limits and budgets, and a built-in web
-> dashboard all work. See [the plan](docs/PLAN.md).
+> **Status: early development (milestone M5).** OpenAI, Anthropic, Azure
+> and Bedrock upstreams; OpenAI chat, embeddings and Responses, plus the
+> Anthropic Messages API for Claude Code; routing strategies and failover
+> across keys, models, providers and formats; usage history, cost,
+> metrics, per-application keys with limits and budgets, and a built-in
+> dashboard. See [the plan](docs/PLAN.md).
 
 ## Why
 
@@ -93,6 +94,7 @@ The fully commented version is [`roundhouse.example.yaml`](roundhouse.example.ya
 | `openai_compat` | Anything with an OpenAI-compatible API: OpenRouter, OpenAI, Gemini (`/v1beta/openai`), Groq, Together, DeepSeek, Mistral, xAI, vLLM, Ollama, LM Studio… |
 | `anthropic` | The Anthropic API. OpenAI-format requests are translated; `/v1/messages` passes through untouched. |
 | `azure_openai` | Azure OpenAI; target models are deployment names, the key goes in `api-key`. |
+| `bedrock` | Amazon Bedrock through the Converse API (Claude, Llama, Mistral, Nova…), signed with SigV4. Credentials from the IAM role (default), environment, a profile or static keys. |
 
 Any client format can be served by any provider, so one model name can fail
 over from Anthropic to OpenRouter to Azure. The client never sees a different

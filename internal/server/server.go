@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -27,6 +28,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/metrics"
 	"github.com/drk1rd/roundhouse/internal/pricing"
 	"github.com/drk1rd/roundhouse/internal/provider/anthropic"
+	"github.com/drk1rd/roundhouse/internal/provider/bedrock"
 	"github.com/drk1rd/roundhouse/internal/provider/openaicompat"
 	"github.com/drk1rd/roundhouse/internal/proxy"
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
@@ -81,10 +83,19 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		for i, k := range p.Keys {
 			labels[i] = k.Label
 		}
+		if p.Type == "bedrock" {
+			labels = []string{name + "-aws"} // one set of AWS credentials
+		}
 		pools[name] = keys.NewPool(name, labels, policy, log)
 		switch p.Type {
 		case "anthropic":
 			ups[name] = anthropic.New(name, p, pools[name])
+		case "bedrock":
+			b, err := bedrock.New(context.Background(), name, p, pools[name])
+			if err != nil {
+				return nil, fmt.Errorf("provider %s: %w", name, err)
+			}
+			ups[name] = b
 		default: // openai_compat, azure_openai
 			ups[name] = openaicompat.New(name, p, pools[name])
 		}
