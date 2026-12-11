@@ -33,6 +33,14 @@ type Config struct {
 	Cache       Cache               `yaml:"cache"`
 	Alerts      Alerts              `yaml:"alerts"`
 	Tracing     Tracing             `yaml:"tracing"`
+	Redis       Redis               `yaml:"redis"`
+}
+
+// Redis lets several Roundhouse instances share rate limits, budget spend,
+// the response cache and key changes. Optional for a single instance.
+type Redis struct {
+	URL    secret.Secret `yaml:"url"`    // redis://[:password@]host:6379/0 or rediss://
+	Prefix string        `yaml:"prefix"` // key prefix; default "rh:"
 }
 
 // Tracing exports OpenTelemetry spans over OTLP/HTTP.
@@ -387,6 +395,9 @@ func (c *Config) applyDefaults() {
 		u.LogRequests = &t
 	}
 	setDur(&c.Pricing.SyncInterval, 6*time.Hour)
+	if c.Redis.Prefix == "" {
+		c.Redis.Prefix = "rh:"
+	}
 	if c.Tracing.ServiceName == "" {
 		c.Tracing.ServiceName = "roundhouse"
 	}
@@ -546,6 +557,9 @@ func (c *Config) Validate() error {
 	}
 	if r := c.Alerts.ErrorRate.Threshold; r < 0 || r > 1 {
 		add("alerts.error_rate.threshold: must be between 0 and 1")
+	}
+	if u := c.Redis.URL.Reveal(); u != "" && !strings.HasPrefix(u, "redis://") && !strings.HasPrefix(u, "rediss://") {
+		add("redis.url: must start with redis:// or rediss://")
 	}
 	if e := c.Tracing.Endpoint; e != "" {
 		if u, err := url.Parse(e); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {

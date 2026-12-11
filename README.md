@@ -242,8 +242,23 @@ curl -X DELETE -H "Authorization: Bearer $ADMIN" localhost:8080/admin/api/keys/b
 
 Limits and budgets are checked in memory, so they add no database round
 trip. Budgets are seeded from usage history at startup and reconciled every
-minute. Rate limits are per node for now; a Redis backend for several nodes
-is planned.
+minute. With several instances, Redis keeps limits and budgets shared (see
+below).
+
+## Running more than one instance
+
+One instance handles a lot of traffic. To run several (for redundancy or
+behind a load balancer), point them all at the same Postgres and set
+`redis.url`. Then:
+- **Rate limits** are counted in Redis, atomically, using Redis's clock.
+- **Budgets** are synced through Redis every second.
+- **The response cache** lives in Redis.
+- **Key changes** made on one instance reach the others immediately.
+
+Provider key cooldowns and circuit breakers stay per instance, and each
+instance learns about a bad key or model on its own. If Redis becomes
+unreachable, requests keep flowing: limits let them through, the cache
+misses, and each instance falls back to its own budget counts.
 
 ## Moving services onto Roundhouse
 

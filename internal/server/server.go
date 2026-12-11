@@ -36,6 +36,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
+	"github.com/drk1rd/roundhouse/internal/shared"
 	"github.com/drk1rd/roundhouse/internal/store"
 	"github.com/drk1rd/roundhouse/internal/usage"
 	"github.com/drk1rd/roundhouse/internal/version"
@@ -55,15 +56,17 @@ type Server struct {
 	dbKeys   *auth.DBKeys
 	budgets  *budget.Tracker
 	alerts   *alerts.Notifier
+	shared   *shared.Client
 	writer   *usage.Writer
 	draining atomic.Bool
 }
 
 // Options are the parts built outside the server.
 type Options struct {
-	DB     *pgxpool.Pool // nil: no usage history
-	Writer *usage.Writer // stores usage records; nil without a DB
-	Sink   usage.Sink    // an extra sink (tests)
+	DB     *pgxpool.Pool  // nil: no usage history
+	Writer *usage.Writer  // stores usage records; nil without a DB
+	Shared *shared.Client // nil: single instance, state in memory
+	Sink   usage.Sink     // an extra sink (tests)
 }
 
 // New builds a Server from validated config.
@@ -122,20 +125,35 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 
 	m := metrics.New()
 	m.WatchState(pools, reg)
+	var limiter ratelimit.Limiter = ratelimit.NewMemory()
 	var respCache cache.Store
 	for _, md := range cfg.Models {
-		if md.Cache != nil {
+		if md.Cache == nil {
+			continue
+		}
+		if opts.Shared != nil {
+			respCache = opts.Shared.Cache(cfg.Cache.MaxEntryBytes)
+		} else {
 			mem := cache.NewMemory(cfg.Cache.MaxBytes, cfg.Cache.MaxEntryBytes)
 			m.WatchCache(mem.Stats)
 			respCache = mem
-			break
 		}
+		break
+	}
+	if opts.Shared != nil {
+		limiter = opts.Shared.Limiter()
 	}
 	keyStore := auth.NewStore(cfg.VirtualKeys, log)
 	budgets := budget.New(opts.DB, log)
 	var dbKeys *auth.DBKeys
 	if opts.DB != nil {
 		dbKeys = &auth.DBKeys{DB: opts.DB, Store: keyStore}
+	}
+	if opts.Shared != nil {
+		budgets.Shared = opts.Shared.Spend()
+		if dbKeys != nil {
+			dbKeys.Changed = func() { opts.Shared.PublishKeysChanged(context.Background()) }
+		}
 	}
 	notifier := newNotifier(cfg, log)
 	for _, p := range pools {
@@ -185,6 +203,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		dbKeys:  dbKeys,
 		budgets: budgets,
 		alerts:  notifier,
+		shared:  opts.Shared,
 		writer:  opts.Writer,
 		pools:   pools,
 		health:  reg,
@@ -193,7 +212,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		db:      opts.DB,
 		api: &proxy.Handler{
 			Router: rt, Health: reg, Prices: prices, Sink: sinks, Log: log,
-			Limits: ratelimit.NewMemory(), Budgets: budgets, Cache: respCache,
+			Limits: limiter, Budgets: budgets, Cache: respCache,
 			MaxBodyBytes: cfg.Server.MaxBodyBytes, RetryBackoff: rel.RetryBackoff.D(),
 		},
 	}, nil
@@ -210,6 +229,16 @@ func (s *Server) Start(ctx context.Context) {
 	}
 	go s.prices.Run(ctx, sources, s.cfg.Pricing.SyncInterval.D(), &http.Client{Timeout: 30 * time.Second})
 	go s.alerts.Run(ctx)
+	if s.shared != nil {
+		go s.budgets.RunShared(ctx, time.Second)
+		if s.dbKeys != nil {
+			go s.shared.OnKeysChanged(ctx, func() {
+				if err := s.dbKeys.Load(ctx); err != nil {
+					s.log.Warn("reloading virtual keys after a change notice failed", "err", err)
+				}
+			})
+		}
+	}
 	if s.writer != nil {
 		go s.alerts.WatchWriter(ctx, s.writer, 30*time.Second)
 	}
@@ -326,7 +355,15 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "draining"})
 		return
 	}
-	out := map[string]string{"status": "ready", "database": "not_configured"}
+	out := map[string]string{"status": "ready", "database": "not_configured", "redis": "not_configured"}
+	if s.shared != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		out["redis"] = "ok"
+		if err := s.shared.Ping(ctx); err != nil {
+			out["redis"] = "unreachable"
+		}
+		cancel()
+	}
 	if s.db != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()

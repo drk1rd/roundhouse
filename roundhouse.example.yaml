@@ -39,7 +39,16 @@ usage:
   # flush_interval: 500ms
 
 pricing:
-  sync_interval: 6h              # refresh prices and context windows from OpenRouter
+  sync_interval: 6h
+
+# ---------------------------------------------------------------------------
+# Redis (optional): needed only to run several Roundhouse instances as one.
+# Shares rate limits, budget spend, the response cache and key changes.
+# If Redis is down, requests continue (limits fail open, the cache misses).
+# ---------------------------------------------------------------------------
+# redis:
+#   url: "${REDIS_URL}"          # redis://:password@redis:6379/0 or rediss://
+#   prefix: "rh:"              # refresh prices and context windows from OpenRouter
 
 # ---------------------------------------------------------------------------
 # Tracing (OpenTelemetry, OTLP/HTTP). One span per request, one per upstream

@@ -34,6 +34,14 @@ type Tracker struct {
 	now func() time.Time
 	db  *pgxpool.Pool
 	log *slog.Logger
+	// Shared, if set, syncs spend across nodes (Redis).
+	Shared Shared
+}
+
+// Shared is spend kept in common by several nodes.
+type Shared interface {
+	Add(key string, usd float64)
+	Sync(ctx context.Context, keys []string) (map[string][2]float64, error)
 }
 
 // New returns a tracker. db may be nil (memory only: resets on restart).
@@ -71,10 +79,44 @@ func (t *Tracker) Record(r *usage.Record) {
 		return
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	s := t.current(r.VirtualKey)
 	s.dayUSD += r.CostUSD
 	s.monthUSD += r.CostUSD
+	t.mu.Unlock()
+	if t.Shared != nil {
+		t.Shared.Add(r.VirtualKey, r.CostUSD)
+	}
+}
+
+// RunShared pushes this node's spend and pulls everyone's every interval,
+// until ctx ends. Each counter becomes the larger of local and shared.
+func (t *Tracker) RunShared(ctx context.Context, every time.Duration) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		t.mu.Lock()
+		names := make([]string, 0, len(t.m))
+		for k := range t.m {
+			names = append(names, k)
+		}
+		t.mu.Unlock()
+		totals, err := t.Shared.Sync(ctx, names)
+		if err != nil {
+			continue
+		}
+		t.mu.Lock()
+		for k, v := range totals {
+			s := t.current(k)
+			s.dayUSD = math.Max(s.dayUSD, v[0])
+			s.monthUSD = math.Max(s.monthUSD, v[1])
+		}
+		t.mu.Unlock()
+	}
 }
 
 // Spent returns the key's spend today and this month (UTC).

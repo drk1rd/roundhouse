@@ -78,6 +78,17 @@ func (s *KeySpec) validate(creating bool) error {
 type DBKeys struct {
 	DB    *pgxpool.Pool
 	Store *Store
+	// Changed, if set, is called after a key is created, updated, rotated
+	// or revoked (e.g. to tell other nodes to reload now).
+	Changed func()
+}
+
+func (d *DBKeys) loadAndNotify(ctx context.Context) error {
+	err := d.Load(ctx)
+	if d.Changed != nil {
+		d.Changed()
+	}
+	return err
 }
 
 const keyCols = `id::text, name, key_hash, key_prefix, prev_key_hash, prev_valid_until, models, tags,
@@ -172,7 +183,7 @@ func (d *DBKeys) Create(ctx context.Context, spec KeySpec) (string, *Key, error)
 	if err != nil {
 		return "", nil, mapErr(err)
 	}
-	return secret, k, d.Load(ctx)
+	return secret, k, d.loadAndNotify(ctx)
 }
 
 // Update changes the fields set in spec.
@@ -235,7 +246,7 @@ func (d *DBKeys) Update(ctx context.Context, name string, spec KeySpec) (*Key, e
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return k, d.Load(ctx)
+	return k, d.loadAndNotify(ctx)
 }
 
 // Rotate replaces a key's secret. The old secret keeps working for grace
@@ -262,7 +273,7 @@ func (d *DBKeys) Rotate(ctx context.Context, name string, grace time.Duration) (
 	if err != nil {
 		return "", nil, mapErr(err)
 	}
-	return secret, k, d.Load(ctx)
+	return secret, k, d.loadAndNotify(ctx)
 }
 
 // Revoke stops a key for good. The row is kept so usage history still
@@ -280,7 +291,7 @@ func (d *DBKeys) Revoke(ctx context.Context, name string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return d.Load(ctx)
+	return d.loadAndNotify(ctx)
 }
 
 func newSecret() (string, [32]byte) {

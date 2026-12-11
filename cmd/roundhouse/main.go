@@ -25,6 +25,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/server"
+	"github.com/drk1rd/roundhouse/internal/shared"
 	"github.com/drk1rd/roundhouse/internal/store"
 	"github.com/drk1rd/roundhouse/internal/tracing"
 	"github.com/drk1rd/roundhouse/internal/usage"
@@ -182,6 +183,22 @@ func serve(args []string, stderr io.Writer) int {
 	}
 
 	var opts server.Options
+	if u := cfg.Redis.URL.Reveal(); u != "" {
+		sc, err := shared.New(u, cfg.Redis.Prefix, log)
+		if err != nil {
+			log.Error("startup failed", "err", err)
+			return 1
+		}
+		defer sc.Close()
+		pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		if err := sc.Ping(pctx); err != nil {
+			log.Warn("redis not reachable at startup; continuing (limits fail open, cache misses) until it is", "err", err)
+		} else {
+			log.Info("shared state in redis enabled")
+		}
+		cancel()
+		opts.Shared = sc
+	}
 	if url := cfg.Database.URL.Reveal(); url != "" {
 		db, err := store.Connect(ctx, url, cfg.Database.MaxConns)
 		if err != nil {
