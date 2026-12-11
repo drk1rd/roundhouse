@@ -4,7 +4,7 @@ All notable changes to Roundhouse. Versions follow
 [Semantic Versioning](https://semver.org); before 1.0, minor versions may
 change the configuration format or the admin API.
 
-## v0.1.0
+## v0.1.0 (2026-12-11)
 
 First public release.
 

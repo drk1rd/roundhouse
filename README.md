@@ -81,8 +81,47 @@ export ANTHROPIC_BASE_URL=http://localhost:8080
 export ANTHROPIC_AUTH_TOKEN=rh-live_...
 ```
 
-Without Docker: `go install github.com/drk1rd/roundhouse/cmd/roundhouse@latest`,
-or download a binary from the releases page.
+## Install
+
+The current release is [v0.1.0](https://github.com/drk1rd/roundhouse/releases/tag/v0.1.0).
+
+| | |
+|---|---|
+| Container image | `ghcr.io/drk1rd/roundhouse:v0.1.0` (linux/amd64, linux/arm64), signed with cosign |
+| Binaries | Linux, macOS and Windows archives on the [release page](https://github.com/drk1rd/roundhouse/releases/tag/v0.1.0), with SBOMs and a signed `checksums.txt` |
+| From source | `go install github.com/drk1rd/roundhouse/cmd/roundhouse@v0.1.0` (API only; build `web/` first to include the console) |
+
+```bash
+# Binary (Linux, x86-64)
+curl -sL https://github.com/drk1rd/roundhouse/releases/download/v0.1.0/roundhouse_0.1.0_linux_amd64.tar.gz | tar xz
+./roundhouse check -config roundhouse.yaml && ./roundhouse serve -config roundhouse.yaml
+
+# Container
+docker run -d -p 8080:8080 \
+  -v $PWD/roundhouse.yaml:/etc/roundhouse/roundhouse.yaml:ro \
+  -e DATABASE_URL -e ROUNDHOUSE_ADMIN_TOKEN -e ROUNDHOUSE_SECRET_KEY \
+  ghcr.io/drk1rd/roundhouse:v0.1.0
+```
+
+With the console managing providers, models and applications, this
+configuration is enough:
+
+```yaml
+server:
+  admin_token: "${ROUNDHOUSE_ADMIN_TOKEN}"   # openssl rand -hex 32
+  secret_key: "${ROUNDHOUSE_SECRET_KEY}"     # openssl rand -hex 32; encrypts provider keys
+database:
+  url: "${DATABASE_URL}"
+```
+
+Verify a download:
+
+```bash
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp 'https://github.com/drk1rd/roundhouse/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --ignore-missing -c checksums.txt
+```
 
 ## Configuration
 
