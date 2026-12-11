@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roundhouse</title>
-<meta name="claude:search" content="The website of Roundhouse, an open-source self-hosted LLM gateway written in Go. A drawn railway turntable shows a request failing on one provider and being sent down another track. Below are the failover rules, what the gateway records, console screenshots, measured overhead, install commands for the v0.1.0 release and links to the documentation.">
+<meta name="claude:search" content="The website of Roundhouse, an open-source self-hosted LLM gateway written in Go. A drawn railway turntable that visitors can play with: closing a provider's track sends the next request down another one, with a live log of the attempts. Below are the failover rules, the three ways an application connects, what the gateway records, a gallery of console screenshots, measured overhead, install commands for the v0.1.0 release and links to the documentation.">
 <meta name="description" content="Roundhouse is an open-source, self-hosted LLM gateway written in Go. Your applications call one OpenAI- or Anthropic-compatible endpoint; Roundhouse holds the provider keys, fails over across keys, models and providers, and records what every application used and spent.">
 <link rel="canonical" href="https://roundhouse.drk1rd.com/">
 <meta property="og:title" content="Roundhouse, a self-hosted LLM gateway">
@@ -17,16 +17,18 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 /* VOICE work: a precise engineering page for people who run infrastructure
    IDEA a railway roundhouse: a turntable sends each engine down whichever track is working
-   PICTURE a drawn turntable with applications coming in and providers on radiating tracks; one track signals 503, the bridge swings to the next
+   PICTURE a drawn turntable the visitor can work: close a provider's track and the next request takes another, with the attempts printed beneath
    COLOUR white ground, near-black ink, signal-box steel panels, signal red for failures, signal green for the track in use; night is the same at dusk
    TYPE Inter Tight 700 display, Inter text, JetBrains Mono for code and log lines
    LAYOUT laptop: title and lead across the top, the turntable full width on a steel band beneath; phone: title, turntable drawn vertically, buttons */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--ink:light-dark(#0b0d0f,#e9edf0);--soft:light-dark(#4a5259,#a3adb6);--rule:light-dark(#c9d0d6,#353c43);--steel:light-dark(#d5dbe0,#22272c);--steel2:light-dark(#c3cbd2,#2c3238);--red:light-dark(#e8251a,#ff4a3d);--green:light-dark(#178a4a,#3ccf7a);--code:light-dark(#0f1215,#0d0f11);--codeink:#dfe5ea}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--ink:light-dark(#0b0d0f,#e9edf0);--soft:light-dark(#4a5259,#a3adb6);--rule:light-dark(#c9d0d6,#353c43);--steel:light-dark(#d5dbe0,#22272c);--steel2:light-dark(#c3cbd2,#2c3238);--red:light-dark(#e8251a,#ff4a3d);--green:light-dark(#178a4a,#3ccf7a);--code:light-dark(#0f1215,#0d0f11);--codebar:light-dark(#1b2025,#15191c);--codeink:#dfe5ea}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
+html{scroll-padding-top:76px}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
@@ -36,35 +38,56 @@ h2{font-size:clamp(28px,3.4vw,40px);font-weight:700;max-width:18em}
 h3{font-size:19px;font-weight:600;line-height:1.25}
 p{margin:0}
 code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 .band{padding-block:clamp(36px,5vw,80px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .in{max-width:1240px;margin:0 auto}
 .steel{background:var(--steel)}
 .soft{color:var(--soft)}
 .scroll{overflow-x:auto}
-header{display:flex;align-items:center;gap:28px;padding:18px max(5vw,16px);max-width:calc(1240px + 10vw);margin:0 auto;flex-wrap:wrap}
+.hd{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:saturate(1.4) blur(10px);backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid transparent;transition:border-color .2s}
+.hd.scrolled{border-bottom-color:var(--rule)}
+header{display:flex;align-items:center;gap:28px;padding:14px max(5vw,16px);max-width:calc(1240px + 10vw);margin:0 auto}
 .mark{display:flex;align-items:center;gap:10px;font:700 19px "Inter Tight",Inter,sans-serif;letter-spacing:-.02em;text-decoration:none}
 .mark svg{width:26px;height:26px}
 nav{display:flex;gap:22px;font-size:15px;flex-wrap:wrap}
 nav a{text-decoration:none;color:var(--soft)}
 nav a:hover{color:var(--ink)}
 .spacer{flex:1}
-.rel{font-size:14px;text-decoration:none;border:1px solid var(--rule);padding:5px 10px;border-radius:2px;white-space:nowrap}
+.rel{font-size:14px;text-decoration:none;border:1px solid var(--rule);padding:4px 10px;border-radius:2px;white-space:nowrap}
+.theme{width:32px;height:30px;display:grid;place-items:center;border:1px solid var(--rule);border-radius:2px;background:none;color:var(--ink);cursor:pointer;padding:0}
+.tools{display:flex;gap:8px;align-items:center}
+.theme svg{width:15px;height:15px}
 .top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:48px;align-items:end;padding-top:clamp(20px,3vw,40px);padding-bottom:clamp(24px,3vw,40px)}
 .lead{font-size:18px;color:var(--soft);max-width:34em}
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
-.btn{display:inline-flex;align-items:center;height:44px;padding:0 18px;border:1.5px solid var(--ink);font-weight:600;font-size:15px;text-decoration:none;border-radius:2px;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 18px;border:1.5px solid var(--ink);font:600 15px Inter,system-ui,sans-serif;color:var(--ink);background:none;text-decoration:none;border-radius:2px;white-space:nowrap;cursor:pointer}
 .btn.solid{background:var(--ink);color:var(--bg)}
 .btn:hover{background:var(--steel)}
 .btn.solid:hover{background:var(--red);border-color:var(--red);color:#fff}
+.btn.sm{height:36px;padding:0 14px;font-size:14px;background:var(--bg)}
+.btn.sm:hover{background:var(--steel2)}
 .yard{padding-top:0;padding-bottom:0}
 .fig{position:relative;height:clamp(360px,42vw,460px)}
 .fig>svg{position:absolute;inset:0;width:100%;height:100%}
-.fig text{font:500 14px Inter,system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--steel);stroke-width:4px}
+.fig text{font:500 14px Inter,system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--steel);stroke-width:4px;pointer-events:none}
 .fig text.s{font-size:13px;fill:var(--soft)}
 .fig text.m{font-family:"JetBrains Mono",monospace;font-size:13px}
-.fig .bridge{transition:transform 1.2s cubic-bezier(.6,0,.2,1)}
-.caption{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;border-top:1px solid var(--steel2);padding:14px 0 18px;font-size:14px;color:var(--soft)}
-.caption b{color:var(--ink);font-weight:600}
+.fig .bridge{transition:transform 1.1s cubic-bezier(.6,0,.2,1)}
+.fig .rail{transition:stroke .35s}
+.fig [data-i],.fig [data-a]{cursor:pointer;outline:none}
+.fig .box{transition:fill .2s,stroke-width .15s}
+.fig [data-i]:hover .box,.fig [data-a]:hover .box,.fig .sel .box{stroke-width:2.6}
+.fig [data-i]:focus-visible .box,.fig [data-a]:focus-visible .box{stroke:var(--red);stroke-width:2.6}
+.fig .closed .box{fill:var(--steel2)}
+.fig [data-i] text,.fig [data-a] text{stroke:var(--bg)}
+.fig .closed text{stroke:var(--steel2)}
+.ybar{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:32px;border-top:1px solid var(--steel2);padding:18px 0 26px;align-items:start}
+.ylog{margin:0;background:var(--code);color:var(--codeink);border-radius:2px;padding:12px 16px;font-size:12.5px;line-height:1.75;height:calc(1.75em * 5 + 24px);overflow:hidden;white-space:pre}
+.log .r,.ylog .r{color:#ff6a5e}.log .g,.ylog .g{color:#4fd98a}.log .d,.ylog .d{color:#8b959e}
+.yhelp{font-size:15px;color:var(--soft)}
+.yhelp b{color:var(--ink);font-weight:600}
+.ybtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.legend{font-size:13px;color:var(--soft);margin-left:6px;white-space:nowrap}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
 .split{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:56px;align-items:start}
 .split>div>p{margin-top:16px;color:var(--soft);max-width:34em}
@@ -74,24 +97,34 @@ td{padding:13px 12px 13px 0;border-bottom:1px solid var(--rule);vertical-align:t
 td:first-child{white-space:nowrap;font-weight:600}
 .sig{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:0}
 .log{margin-top:28px;background:var(--code);color:var(--codeink);border-radius:2px;padding:18px 20px;font-size:13px;line-height:1.75;overflow-x:auto}
-.log .r{color:#ff6a5e}.log .g{color:#4fd98a}.log .d{color:#8b959e}
-.spec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin-top:36px}
+.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:32px}
+.way{background:var(--bg);border:1.5px solid var(--ink);border-radius:3px;padding:18px 20px 20px;display:flex;flex-direction:column;gap:10px}
+.way h3{display:flex;align-items:center;font-size:17px}
+.way .k{font-size:12px;color:var(--soft);font-weight:600;margin-top:4px}
+.way code{display:block;font-size:12.5px;background:var(--steel);padding:8px 10px;border-radius:2px;overflow-x:auto;white-space:nowrap;margin-top:-4px}
+.way code.none{background:none;padding:8px 0;color:var(--soft)}
+.way p{font-size:15px;color:var(--soft);margin-top:4px}
+.spec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin-top:56px}
 .spec h3{padding-bottom:10px;border-bottom:2px solid var(--ink)}
 .spec dl{margin:0}
 .spec dt{font-weight:600;margin-top:16px}
 .spec dd{margin:2px 0 0;color:var(--soft);font-size:15px}
 .console{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:40px;align-items:start;margin-top:32px}
-.shot{display:block;width:100%;height:auto;border-radius:3px;box-shadow:0 1px 0 var(--steel2),0 12px 32px rgba(0,0,0,.18)}
-.pages{margin:0;padding:0;list-style:none}
-.pages li{padding:12px 0;border-bottom:1px solid var(--steel2)}
-.pages li:first-child{padding-top:0}
+.shot{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:top;border-radius:3px;box-shadow:0 1px 0 var(--steel2),0 12px 32px rgba(0,0,0,.18);background:#101215}
+.console a .shot{cursor:zoom-in}
+.shotcap{margin-top:14px;font-size:15px;color:var(--soft)}
+.pages{margin:0;padding:0;list-style:none;border-top:1px solid var(--rule)}
+.pages li{border-bottom:1px solid var(--rule)}
+.pages button{all:unset;box-sizing:border-box;display:block;width:100%;padding:11px 0 11px 16px;border-left:3px solid transparent;cursor:pointer;transition:border-color .15s,background .15s}
+.pages button:hover{background:var(--steel)}
+.pages button[aria-pressed=true]{border-left-color:var(--red)}
+.pages button:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
 .pages b{display:block}
 .pages span{color:var(--soft);font-size:15px}
-.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px;margin-top:40px}
-.pair p{margin-top:12px;font-size:15px;color:var(--soft)}
 .bars{margin-top:28px;display:grid;gap:14px;max-width:760px}
 .bar{display:grid;grid-template-columns:150px minmax(0,1fr) 80px;gap:14px;align-items:center;font-size:15px}
 .track{height:18px;background:var(--steel)}
+.steel .track{background:var(--steel2)}
 .track i{display:block;height:100%;background:var(--ink)}
 .track i.r{background:var(--red)}
 .bar .v{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
@@ -99,27 +132,49 @@ td:first-child{white-space:nowrap;font-weight:600}
 .run{display:grid;gap:0;margin-top:28px}
 .stage{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:40px;padding:28px 0;border-top:1px solid var(--rule)}
 .stage p{margin-top:8px;color:var(--soft)}
+p code{white-space:nowrap;font-size:.92em}
+.stage .n{font:500 13px "JetBrains Mono",monospace;color:var(--red);display:block;margin-bottom:6px}
+.code{background:var(--code);border-radius:2px;overflow:hidden}
+.codebar{display:flex;align-items:center;background:var(--codebar);border-bottom:1px solid #2a3036;min-height:40px}
+.tabs{display:flex;flex:1;overflow-x:auto;scrollbar-width:none}
+.tabs button,.codebar .lbl{all:unset;padding:10px 14px;font:500 13px Inter,system-ui,sans-serif;color:#8b959e;border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button{cursor:pointer}
+.tabs button:hover{color:#dfe5ea}
+.tabs button[aria-selected=true]{color:#fff;border-bottom-color:var(--red)}
+.tabs button:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
+.codebar .lbl{flex:1;font-family:"JetBrains Mono",monospace;font-size:12.5px}
+.copy{all:unset;flex:none;margin-right:8px;font:500 12px Inter,system-ui,sans-serif;color:#c6ced5;border:1px solid #39414a;border-radius:2px;padding:3px 10px;cursor:pointer}
+.copy:hover{color:#fff;border-color:#59636d}
+.copy:focus-visible{outline:2px solid var(--red)}
 pre{margin:0;background:var(--code);color:var(--codeink);padding:16px 18px;border-radius:2px;font-size:13px;line-height:1.7;overflow-x:auto}
+.code pre{border-radius:0}
 pre .c{color:#8b959e}
+[role=tabpanel][hidden]{display:none}
 .toc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:56px;margin-top:28px}
-.toc a{display:grid;grid-template-columns:180px minmax(0,1fr);gap:16px;padding:14px 0;border-top:1px solid var(--rule);text-decoration:none}
+.toc a{display:grid;grid-template-columns:180px minmax(0,1fr) 20px;gap:16px;padding:14px 0;border-top:1px solid var(--rule);text-decoration:none}
+.toc a::after{content:"\2192";color:var(--soft);transition:transform .15s,color .15s}
+.toc a:hover::after{transform:translateX(4px);color:var(--red)}
 .toc a:hover b{text-decoration:underline}
 .toc span{color:var(--soft);font-size:15px}
 footer{display:flex;gap:28px;flex-wrap:wrap;justify-content:space-between;font-size:14px;color:var(--soft)}
 footer div{display:flex;gap:20px;flex-wrap:wrap}
-@media(max-width:900px){.top,.split,.console,.stage{grid-template-columns:minmax(0,1fr);gap:28px}.spec{grid-template-columns:minmax(0,1fr);gap:28px}.toc{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:720px){.fig{height:620px}nav{display:none}.pair{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.bar{grid-template-columns:96px minmax(0,1fr) 68px;font-size:14px}.toc a{grid-template-columns:minmax(0,1fr);gap:2px}table{font-size:14px}}
-@media(prefers-reduced-motion:reduce){.fig .bridge{transition:none}}
+@media(max-width:1020px){nav{display:none}}
+@media(max-width:900px){.top,.split,.console,.stage,.ybar{grid-template-columns:minmax(0,1fr);gap:28px}.ybar{gap:16px}.spec,.ways{grid-template-columns:minmax(0,1fr);gap:28px}.ways{gap:14px}.toc{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.fig{height:620px}header{gap:16px}}
+@media(max-width:600px){.bar{grid-template-columns:96px minmax(0,1fr) 68px;font-size:14px}.toc a{grid-template-columns:minmax(0,1fr) 20px;gap:2px 12px}.toc a span{grid-column:1}.toc a::after{grid-row:1/3;grid-column:2;align-self:center}table{font-size:14px}.ylog{font-size:11.5px}}
+@media(prefers-reduced-motion:reduce){.fig .bridge,.fig .rail{transition:none}}
 </style>
 </head>
 <body>
+<div class="hd" id="hd">
 <header>
   <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="3"/><rect x="4" y="14" width="24" height="4" fill="#e8251a" transform="rotate(-24 16 16)"/></svg>Roundhouse</a>
-  <nav><a href="#failover">Failover</a><a href="#record">What it records</a><a href="#console">Console</a><a href="#run">Run it</a><a href="#docs">Docs</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <nav><a href="#failover">Failover</a><a href="#connect">Connect</a><a href="#console">Console</a><a href="#run">Run it</a><a href="#docs">Docs</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
   <span class="spacer"></span>
-  <a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.1.0">v0.1.0</a>
+  <span class="tools"><a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.1.0">v0.1.0</a>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button></span>
 </header>
+</div>
 
 <section class="band top in">
   <h1>Every LLM call your applications make, through one gateway.</h1>
@@ -131,8 +186,17 @@ footer div{display:flex;gap:20px;flex-wrap:wrap}
 
 <section class="band yard steel">
   <div class="in">
-    <div class="fig" id="yard" role="img" aria-label="A turntable labelled Roundhouse. Three applications come in from the left. Five provider tracks leave on the right. The anthropic track shows a red 503 signal, and the bridge turns to the bedrock-us track, which shows green."></div>
-    <div class="caption"><span><b>Request 01a264f7</b> from support-bot asked for <b>smart</b>. Anthropic answered 503 twice; bedrock-us served it in 212 ms. The application saw one normal response.</span><span><span class="dot" style="background:var(--red)"></span>failed &nbsp; <span class="dot" style="background:var(--green)"></span>in use</span></div>
+    <div class="fig" id="yard" role="group" aria-label="A working turntable labelled Roundhouse. Three applications come in from the left; five provider tracks leave on the right. Activate a provider to close or open its track, or an application to send a request from it. The log below lists each attempt."></div>
+    <div class="ybar">
+      <pre class="ylog" id="ylog" aria-live="polite"><span class="d">01a264f7  support-bot asks for "smart"</span>
+attempt 1  anthropic    <span class="r">503 Overloaded</span>
+attempt 2  bedrock-us   <span class="g">200 OK</span>  212 ms
+<span class="d">support-bot got one normal response</span></pre>
+      <div>
+        <p class="yhelp"><b>Work the turntable.</b> Click a provider to close or open its track, and an application to send a request. Roundhouse tries the targets for <b>smart</b> in order and takes the first open track; the application never sees the failures.</p>
+        <div class="ybtns"><button class="btn sm" id="send" type="button">Send a request</button><button class="btn sm" id="open" type="button">Open every track</button><span class="legend"><span class="dot" style="background:var(--red)"></span>closed &nbsp; <span class="dot" style="background:var(--green)"></span>in use</span></div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -166,9 +230,29 @@ X-Gateway-Attempts: 3
   </div>
 </section>
 
-<section class="band steel" id="record">
+<section class="band steel" id="connect">
   <div class="in">
     <h2>Each application gets its own key, its own limits and its own bill.</h2>
+    <div class="ways">
+      <div class="way">
+        <h3><span class="sig" style="background:var(--ink)"></span>Shared URL with a key</h3>
+        <span class="k">Base URL</span><code>https://llm.example.com/v1</code>
+        <span class="k">Credential</span><code>Authorization: Bearer rh-live_…</code>
+        <p>The default. Every application uses the same address and is told apart by its key.</p>
+      </div>
+      <div class="way">
+        <h3><span class="sig" style="background:var(--green)"></span>Private URL with a key</h3>
+        <span class="k">Base URL</span><code>https://llm.example.com/e/rhe_q3Vx…/v1</code>
+        <span class="k">Credential</span><code>Authorization: Bearer rh-live_…</code>
+        <p>For a tenant. Its own unguessable address, and a key from another application is refused on it.</p>
+      </div>
+      <div class="way">
+        <h3><span class="sig" style="background:var(--red)"></span>Private URL alone</h3>
+        <span class="k">Base URL</span><code>https://llm.example.com/e/rhe_8kPm…/v1</code>
+        <span class="k">Credential</span><code class="none">None: the URL is the credential</code>
+        <p>For tools that cannot send a header. Only a hash is stored; regenerate it to revoke.</p>
+      </div>
+    </div>
     <div class="spec">
       <div><h3>Routing</h3><dl>
         <dt>Any provider, either format</dt><dd>OpenAI-compatible APIs, Anthropic, Azure OpenAI and Bedrock, serving OpenAI chat, embeddings, Responses and Anthropic Messages.</dd>
@@ -176,7 +260,7 @@ X-Gateway-Attempts: 3
         <dt>Changes without restarts</dt><dd>Add providers, keys and model names in the console. Keys are stored encrypted.</dd>
       </dl></div>
       <div><h3>Access</h3><dl>
-        <dt>Three ways to connect</dt><dd>The shared URL with the application's key, a private URL plus its key, or a private URL alone.</dd>
+        <dt>Counted the same whichever way</dt><dd>Every request is charged to its application, with its tags, wherever it came in.</dd>
         <dt>Limits and budgets</dt><dd>Allowed models, requests and tokens per minute, daily and monthly spend, hard or soft.</dd>
         <dt>Guardrails</dt><dd>Block or redact emails, card numbers, cloud keys and your own patterns before a request leaves.</dd>
       </dl></div>
@@ -193,18 +277,18 @@ X-Gateway-Attempts: 3
   <div class="in">
     <h2>The console shows what happened to every request.</h2>
     <div class="console">
-      <img class="shot" src="assets/request-detail.jpg" width="800" height="503" alt="Request log with a request open: two failed attempts on anthropic, a successful one on bedrock-us, and the stored conversation." loading="lazy">
-      <ul class="pages">
-        <li><b>Overview</b><span>Spend, requests, error and fallback rates against the previous period; recent failovers.</span></li>
-        <li><b>Usage and cost</b><span>Totals by application, model, provider, hour or day, split by tag, exported to CSV.</span></li>
-        <li><b>Request log</b><span>Every attempt, skipped targets and why, and the prompt and answer when stored.</span></li>
-        <li><b>Provider health</b><span>Each key's state and each model's circuit, live.</span></li>
-        <li><b>Providers, Models, Applications</b><span>Everything you would otherwise edit in the config file.</span></li>
+      <figure style="margin:0">
+        <a id="shotlink" href="assets/request-detail.jpg" title="Open full size"><img class="shot" id="shot" src="assets/request-detail.jpg" width="1800" height="1125" alt="Request log with a request open: two failed attempts on anthropic, a successful one on bedrock-us, and the stored conversation." loading="lazy"></a>
+        <figcaption class="shotcap" id="shotcap">A request that failed over: each attempt, why it failed, and the stored conversation.</figcaption>
+      </figure>
+      <ul class="pages" id="pages">
+        <li><button type="button" aria-pressed="false" data-src="assets/overview.jpg" data-alt="Overview: spend, requests, error rate, fallback rate, latency and tokens against the previous period, charts by day, and recent failovers." data-cap="Spend, requests, errors and fallbacks against the previous period, and the failovers that just happened."><b>Overview</b><span>How the last day, week or month went</span></button></li>
+        <li><button type="button" aria-pressed="false" data-src="assets/usage.jpg" data-alt="Usage and cost table grouped by application and model, with requests, errors, fallbacks, cache hits, tokens, spend and latency." data-cap="Group by application, model, provider, hour or day, split by tag, and export to CSV."><b>Usage and cost</b><span>Who used what, and what it cost</span></button></li>
+        <li><button type="button" aria-pressed="true" data-src="assets/request-detail.jpg" data-alt="Request log with a request open: two failed attempts on anthropic, a successful one on bedrock-us, and the stored conversation." data-cap="A request that failed over: each attempt, why it failed, and the stored conversation."><b>Request log</b><span>Every attempt of every request</span></button></li>
+        <li><button type="button" aria-pressed="false" data-src="assets/provider-health.jpg" data-alt="Provider health: four of five keys healthy, one cooling down after a rate limit, and an open circuit on anthropic waiting for a probe." data-cap="Each key's state and each model's circuit, live. A rate-limited key cools down; a failing model waits for a probe."><b>Provider health</b><span>Keys and circuits, live</span></button></li>
+        <li><button type="button" aria-pressed="false" data-src="assets/providers.jpg" data-alt="Adding a Mistral provider with two keys; the test shows one key accepted and one rejected." data-cap="Keys are tested before they are saved. A rejected key never reaches traffic."><b>Providers and models</b><span>Added while it runs, no restart</span></button></li>
+        <li><button type="button" aria-pressed="false" data-src="assets/connect.jpg" data-alt="The Connect panel for acme-corp offering the shared URL, a private URL with a key, or a private URL only." data-cap="Pick how an application connects. A private URL is shown once and only its hash is kept."><b>Applications</b><span>Keys, limits, budgets, private URLs</span></button></li>
       </ul>
-    </div>
-    <div class="pair">
-      <div><img class="shot" src="assets/providers.jpg" width="800" height="500" alt="Adding a Mistral provider with two keys; the test shows one key accepted and one rejected." loading="lazy"><p>Keys are tested before they are saved. A rejected key never reaches traffic.</p></div>
-      <div><img class="shot" src="assets/connect.jpg" width="800" height="500" alt="The Connect panel for acme-corp offering the shared URL, a private URL with a key, or a private URL only." loading="lazy"><p>A tenant can get its own unguessable URL. Its usage is counted against it whichever way it connects.</p></div>
     </div>
   </div>
 </section>
@@ -232,33 +316,69 @@ X-Gateway-Attempts: 3
     <h2>Running in a few minutes.</h2>
     <div class="run">
       <div class="stage">
-        <div><h3>Start it</h3><p>Docker Compose brings up Roundhouse and Postgres. Set an admin token and a secret key in <code>.env</code>; they can be made with <code>openssl rand -hex 32</code>.</p></div>
-        <pre>git clone https://github.com/drk1rd/roundhouse && cd roundhouse
+        <div><span class="n">01</span><h3>Start it</h3><p>Docker Compose brings up Roundhouse with Postgres. The binary and the image need a Postgres URL, an admin token and a secret key; make both with <code>openssl rand -hex 32</code>.</p></div>
+        <div class="code" data-tabs>
+          <div class="codebar"><div class="tabs" role="tablist" aria-label="Ways to start"><button role="tab" type="button">Docker Compose</button><button role="tab" type="button">Binary</button><button role="tab" type="button">Container</button><button role="tab" type="button">From source</button></div><button class="copy" type="button">Copy</button></div>
+          <pre role="tabpanel">git clone https://github.com/drk1rd/roundhouse && cd roundhouse
 cp roundhouse.example.yaml deploy/roundhouse.yaml
-cp deploy/.env.example deploy/.env
+cp deploy/.env.example deploy/.env   <span class="c"># set the token and key</span>
 docker compose -f deploy/docker-compose.yml up -d</pre>
-      </div>
-      <div class="stage">
-        <div><h3>Or run the binary</h3><p>Releases for Linux, macOS and Windows, with SBOMs and a signed checksum file. This config is enough: providers, models and applications are added from the console.</p></div>
-        <pre>curl -sL https://github.com/drk1rd/roundhouse/releases/download/v0.1.0/roundhouse_0.1.0_linux_amd64.tar.gz | tar xz
-cat &gt; roundhouse.yaml &lt;&lt;'EOF'
-server:
-  admin_token: "${ROUNDHOUSE_ADMIN_TOKEN}"
-  secret_key: "${ROUNDHOUSE_SECRET_KEY}"
-database:
-  url: "${DATABASE_URL}"
-EOF
+          <pre role="tabpanel">curl -sL https://github.com/drk1rd/roundhouse/releases/download/v0.1.0/roundhouse_0.1.0_linux_amd64.tar.gz | tar xz
+./roundhouse check -config roundhouse.yaml
 ./roundhouse serve -config roundhouse.yaml</pre>
+          <pre role="tabpanel">docker run -d -p 8080:8080 \
+  -v $PWD/roundhouse.yaml:/etc/roundhouse/roundhouse.yaml:ro \
+  -e DATABASE_URL -e ROUNDHOUSE_ADMIN_TOKEN -e ROUNDHOUSE_SECRET_KEY \
+  ghcr.io/drk1rd/roundhouse:v0.1.0</pre>
+          <pre role="tabpanel"><span class="c"># the API only; build web/ first to include the console</span>
+go install github.com/drk1rd/roundhouse/cmd/roundhouse@v0.1.0
+roundhouse serve -config roundhouse.yaml</pre>
+        </div>
       </div>
       <div class="stage">
-        <div><h3>Point an application at it</h3><p>Open the console, add your provider keys and a model name, and create an application. It changes only its base URL and key.</p></div>
-        <pre>from openai import OpenAI
-client = OpenAI(base_url="https://llm.example.com/v1", api_key="rh-live_...")
-client.chat.completions.create(model="smart", messages=[...])
+        <div><span class="n">02</span><h3>Configure it</h3><p>With providers, models and applications managed in the console, this is the whole file. Every other setting is in the <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/configuration.md">configuration reference</a>.</p></div>
+        <div class="code">
+          <div class="codebar"><span class="lbl">roundhouse.yaml</span><button class="copy" type="button">Copy</button></div>
+          <pre>server:
+  admin_token: "${ROUNDHOUSE_ADMIN_TOKEN}"
+  secret_key: "${ROUNDHOUSE_SECRET_KEY}"   <span class="c"># encrypts provider keys</span>
+database:
+  url: "${DATABASE_URL}"</pre>
+        </div>
+      </div>
+      <div class="stage">
+        <div><span class="n">03</span><h3>Point an application at it</h3><p>Open the console, add your provider keys and a model name, and create an application. The application changes only its base URL and key.</p></div>
+        <div class="code" data-tabs>
+          <div class="codebar"><div class="tabs" role="tablist" aria-label="Clients"><button role="tab" type="button">Python</button><button role="tab" type="button">TypeScript</button><button role="tab" type="button">curl</button><button role="tab" type="button">Claude Code</button></div><button class="copy" type="button">Copy</button></div>
+          <pre role="tabpanel">from openai import OpenAI
 
-<span class="c"># Claude Code</span>
-export ANTHROPIC_BASE_URL=https://llm.example.com
-export ANTHROPIC_AUTH_TOKEN=rh-live_...</pre>
+client = OpenAI(base_url="https://llm.example.com/v1", api_key="rh-live_...")
+client.chat.completions.create(model="smart", messages=[...])</pre>
+          <pre role="tabpanel">import OpenAI from "openai"
+
+const client = new OpenAI({ baseURL: "https://llm.example.com/v1", apiKey: "rh-live_..." })
+await client.chat.completions.create({ model: "smart", messages: [...] })</pre>
+          <pre role="tabpanel">curl https://llm.example.com/v1/chat/completions \
+  -H "Authorization: Bearer rh-live_..." \
+  -H "Content-Type: application/json" \
+  -d '{"model":"smart","messages":[{"role":"user","content":"Hello"}]}'</pre>
+          <pre role="tabpanel">export ANTHROPIC_BASE_URL=https://llm.example.com
+export ANTHROPIC_AUTH_TOKEN=rh-live_...
+claude</pre>
+        </div>
+      </div>
+      <div class="stage">
+        <div><span class="n">04</span><h3>Check what you downloaded</h3><p>The checksum file and the container image are signed with Sigstore by the release workflow, so you can confirm both came from this repository.</p></div>
+        <div class="code" data-tabs>
+          <div class="codebar"><div class="tabs" role="tablist" aria-label="What to verify"><button role="tab" type="button">Binaries</button><button role="tab" type="button">Image</button></div><button class="copy" type="button">Copy</button></div>
+          <pre role="tabpanel">cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp 'https://github.com/drk1rd/roundhouse/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --ignore-missing -c checksums.txt</pre>
+          <pre role="tabpanel">cosign verify ghcr.io/drk1rd/roundhouse:v0.1.0 \
+  --certificate-identity-regexp 'https://github.com/drk1rd/roundhouse/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com</pre>
+        </div>
       </div>
     </div>
   </div>
@@ -288,18 +408,32 @@ export ANTHROPIC_AUTH_TOKEN=rh-live_...</pre>
 </section>
 
 <script>
+// Header: a rule once the page scrolls; the light and dark switch.
 {
-  const el = document.getElementById('yard')
+  const hd = document.getElementById('hd'), root = document.documentElement
+  const onScroll = () => hd.classList.toggle('scrolled', scrollY > 8)
+  addEventListener('scroll', onScroll, { passive: true }); onScroll()
+  document.getElementById('theme').addEventListener('click', () => {
+    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+    root.dataset.theme = dark ? 'light' : 'dark'
+    try { localStorage.setItem('theme', root.dataset.theme) } catch (e) {}
+  })
+}
+
+// The turntable. Each request for "smart" tries the providers in order and takes the first open track.
+{
+  const el = document.getElementById('yard'), logEl = document.getElementById('ylog')
   const apps = ['billing-service', 'support-bot', 'acme-corp']
   const stalls = [
-    { name: 'anthropic', model: 'claude-sonnet-4-5', fail: true },
-    { name: 'bedrock-us', model: 'claude-sonnet-4-5', use: true },
-    { name: 'openrouter', model: 'anthropic/claude-sonnet-4.5' },
-    { name: 'mistral', model: 'mistral-large-latest' },
-    { name: 'azure', model: 'gpt-5-deployment' },
+    { name: 'anthropic', model: 'claude-sonnet-4-5', ms: 240 },
+    { name: 'bedrock-us', model: 'claude-sonnet-4-5', ms: 212 },
+    { name: 'openrouter', model: 'anthropic/claude-sonnet-4.5', ms: 318 },
+    { name: 'mistral', model: 'mistral-large-latest', ms: 186 },
+    { name: 'azure', model: 'gpt-5-deployment', ms: 264 },
   ]
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-  let timers = []
+  const closed = new Set([0])
+  let app = 1, angles = [], timers = [], shown = null, auto = !reduce, autoStep = 0
 
   function rails(x1, y1, x2, y2, cls) {
     const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy), nx = -dy / len * 4, ny = dx / len * 4
@@ -308,30 +442,29 @@ export ANTHROPIC_AUTH_TOKEN=rh-live_...</pre>
       const px = x1 + dx * d / len, py = y1 + dy * d / len
       s += `<line x1="${px + nx * 2}" y1="${py + ny * 2}" x2="${px - nx * 2}" y2="${py - ny * 2}" stroke="var(--steel2)" stroke-width="3"/>`
     }
-    const line = (o) => `<line class="${cls}" x1="${x1 + nx * o}" y1="${y1 + ny * o}" x2="${x2 + nx * o}" y2="${y2 + ny * o}" stroke="var(--ink)" stroke-width="1.6"/>`
+    const line = (o) => `<line class="rail ${cls}" x1="${x1 + nx * o}" y1="${y1 + ny * o}" x2="${x2 + nx * o}" y2="${y2 + ny * o}" stroke="var(--ink)" stroke-width="1.6"/>`
     return s + line(1) + line(-1)
   }
 
   function draw() {
-    timers.forEach(clearTimeout); timers = []
     const W = el.clientWidth, H = el.clientHeight, narrow = W < 680
     const R = narrow ? Math.min(W * 0.2, 74) : Math.min(H * 0.27, W * 0.09)
     const cx = narrow ? W / 2 : W * 0.44, cy = narrow ? 150 : H / 2
     let g = ''
-    // applications: engines on incoming tracks
     apps.forEach((a, i) => {
       let x, y
       if (narrow) { x = W / 2 + (i - 1) * ((W - 40) / 3); y = 24 }
       else { x = Math.max(110, W * 0.12); y = cy + (i - 1) * Math.min(H * 0.3, 120) }
-      g += rails(x, y, cx + (narrow ? 0 : -R * Math.cos(0)), narrow ? cy - R : cy, '')
+      g += rails(x, y, narrow ? cx : cx - R, narrow ? cy - R : cy, 'a' + i)
       const bw = narrow ? (W - 40) / 3 - 4 : 140
-      g += `<rect x="${x - bw / 2}" y="${y - 15}" width="${bw}" height="30" rx="3" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/>`
-      if (narrow) g += `<text class="s" x="${x}" y="${y + 5}" text-anchor="middle">${a}</text>`
+      g += `<g data-a="${i}" tabindex="0" role="button" aria-label="Send a request from ${a}">`
+      g += `<rect class="box" x="${x - bw / 2}" y="${y - 15}" width="${bw}" height="30" rx="3" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/>`
+      if (narrow) g += `<text class="s" x="${x}" y="${y + 5}" text-anchor="middle" style="font-size:${W < 400 ? 12 : 13}px">${a}</text>`
       else g += `<rect x="${x + bw / 2 - 22}" y="${y - 15}" width="22" height="30" rx="2" fill="var(--ink)"/><text x="${x - bw / 2 + 10}" y="${y + 5}">${a}</text>`
+      g += `</g>`
     })
     if (!narrow) g += `<text class="s" x="${Math.max(40, W * 0.12 - 70)}" y="${cy - Math.min(H * 0.3, 120) - 34}">Applications</text>`
-    // provider stalls on radiating tracks
-    const angles = []
+    angles = []
     const trunk = 26
     const boxW = narrow ? W - trunk - 36 : Math.max(190, W * 0.16)
     const ends = stalls.map((st, i) => {
@@ -342,22 +475,22 @@ export ANTHROPIC_AUTH_TOKEN=rh-live_...</pre>
       const m = 44, x = W - boxW - 6, y = m + i * (H - 2 * m) / (stalls.length - 1)
       return { x, y, ang: Math.atan2(y - cy, x - cx) }
     })
+    const fit = Math.floor((boxW - 24) / 7.9)
     ends.forEach((e, i) => {
       const st = stalls[i]
       const sx = cx + Math.cos(e.ang) * R, sy = cy + Math.sin(e.ang) * R
       const bx = e.x, by = e.y
       if (narrow) {
-        if (i === 0) g += rails(cx, cy + R, trunk, by, '') + rails(trunk, by, trunk, cy + R + 76 + (stalls.length - 1) * 70, '')
-        g += rails(trunk, by, bx, by, '')
-      } else g += rails(sx, sy, bx, by, '')
-      g += `<g transform="translate(${bx},${by - 26})">`
-      g += `<rect width="${boxW}" height="52" rx="3" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/>`
+        g += i === 0 ? rails(cx, cy + R, trunk, by, 'trunk') : rails(trunk, by - 70, trunk, by, 'v' + i)
+        g += rails(trunk, by, bx, by, 't' + i)
+      } else g += rails(sx, sy, bx, by, 't' + i)
+      g += `<g data-i="${i}" tabindex="0" role="button" transform="translate(${bx},${by - 26})">`
+      g += `<rect class="box" width="${boxW}" height="52" rx="3" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/>`
       g += `<circle id="s${i}" cx="16" cy="18" r="6" fill="var(--steel2)"/>`
-      g += `<text x="30" y="23">${st.name}</text><text class="s m" x="12" y="42">${st.model.length > 22 ? st.model.slice(0, 21) + '...' : st.model}</text>`
+      g += `<text x="30" y="23">${st.name}</text><text class="s m" x="12" y="42">${st.model.length > fit ? st.model.slice(0, fit - 1) + '…' : st.model}</text>`
       g += `<text id="c${i}" class="m" x="${boxW - 12}" y="23" text-anchor="end"></text></g>`
       angles.push(e.ang * 180 / Math.PI)
     })
-    // the turntable
     g += `<circle cx="${cx}" cy="${cy}" r="${R + 10}" fill="var(--steel2)"/>`
     g += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>`
     for (let k = 0; k < 36; k++) {
@@ -366,28 +499,151 @@ export ANTHROPIC_AUTH_TOKEN=rh-live_...</pre>
     }
     g += `<g class="bridge" id="bridge" style="transform-origin:${cx}px ${cy}px">`
     g += `<rect x="${cx - R + 4}" y="${cy - 9}" width="${2 * R - 8}" height="18" fill="var(--ink)"/>`
-    g += `<rect x="${cx + R * 0.15}" y="${cy - 6}" width="${R * 0.6}" height="12" fill="var(--red)" id="engine"/></g>`
+    g += `<rect x="${cx + R * 0.15}" y="${cy - 6}" width="${R * 0.6}" height="12" fill="var(--red)"/></g>`
     g += `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>`
-    g += `<text x="${cx}" y="${cy + R + 34}" text-anchor="middle" style="font-weight:600">Roundhouse</text>`
-    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${g}</svg>`
-
-    const bridge = el.querySelector('#bridge')
-    const set = (i, col, code) => { el.querySelector('#s' + i).setAttribute('fill', col); el.querySelector('#c' + i).textContent = code }
-    // At rest: the finished route. Then, unless motion is reduced, replay it.
-    const done = () => { bridge.style.transform = `rotate(${angles[1]}deg)`; set(0, 'var(--red)', '503'); set(1, 'var(--green)', '200') }
-    const run = () => {
-      set(0, 'var(--steel2)', ''); set(1, 'var(--steel2)', '')
-      bridge.style.transform = `rotate(${angles[0]}deg)`
-      timers.push(setTimeout(() => set(0, 'var(--red)', '503'), 1400))
-      timers.push(setTimeout(() => { bridge.style.transform = `rotate(${angles[1]}deg)` }, 2600))
-      timers.push(setTimeout(() => set(1, 'var(--green)', '200'), 3900))
-      timers.push(setTimeout(run, 9000))
-    }
-    done()
-    if (!reduce) timers.push(setTimeout(run, 5000))
+    g += narrow ? `<text x="${cx + 18}" y="${cy + R + 30}" style="font-weight:600">Roundhouse</text>` : `<text x="${cx}" y="${cy + R + 34}" text-anchor="middle" style="font-weight:600">Roundhouse</text>`
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`
+    paint(shown)
   }
-  const ro = new ResizeObserver(draw)
-  ro.observe(el)
+
+  // What a request from application a does with the tracks as they are now.
+  function route(a) {
+    const steps = []
+    for (let i = 0; i < stalls.length; i++) {
+      steps.push({ i, ok: !closed.has(i) })
+      if (!closed.has(i)) break
+    }
+    return { app: a, id: Math.random().toString(16).slice(2, 10), steps }
+  }
+
+  const q = (s) => el.querySelector(s)
+  const railColor = (cls, color, width) => el.querySelectorAll('.rail.' + cls).forEach(l => { l.style.stroke = color || ''; l.style.strokeWidth = width || '' })
+  const turn = (i) => { const b = q('#bridge'); if (b) b.style.transform = `rotate(${angles[i]}deg)` }
+
+  // Draw the tracks and signals for a finished request, or for "steps" of it.
+  function paint(res, upto) {
+    if (!q('#bridge')) return
+    const n = res ? (upto ?? res.steps.length) : 0
+    stalls.forEach((st, i) => {
+      const box = q(`[data-i="${i}"]`)
+      box.classList.toggle('closed', closed.has(i))
+      box.setAttribute('aria-label', `${st.name}: track ${closed.has(i) ? 'closed' : 'open'}. Activate to ${closed.has(i) ? 'open' : 'close'} it.`)
+      const step = res && res.steps.slice(0, n).find(s => s.i === i)
+      q('#s' + i).setAttribute('fill', step ? (step.ok ? 'var(--green)' : 'var(--red)') : closed.has(i) ? 'var(--red)' : 'var(--steel2)')
+      q('#c' + i).textContent = step ? (step.ok ? '200' : '503') : ''
+      railColor('t' + i, step ? (step.ok ? 'var(--green)' : 'var(--red)') : '', step ? '2.4' : '')
+    })
+    apps.forEach((a, i) => {
+      q(`[data-a="${i}"]`).classList.toggle('sel', !!res && res.app === i)
+      const fin = res && res.steps.length && n === res.steps.length
+      railColor('a' + i, res && res.app === i ? (fin ? (res.steps.at(-1).ok ? 'var(--green)' : 'var(--red)') : 'var(--ink)') : '', res && res.app === i ? '2.4' : '')
+    })
+    const last = res && res.steps[Math.max(0, n - 1)]
+    const done = !!last && n === res.steps.length && last.ok
+    railColor('trunk', done ? 'var(--green)' : '', done ? '2.4' : '')
+    for (let i = 1; i < stalls.length; i++) railColor('v' + i, done && i <= last.i ? 'var(--green)' : '', done && i <= last.i ? '2.4' : '')
+    if (last) turn(last.i)
+  }
+
+  function logLines(res, upto) {
+    const n = upto ?? res.steps.length, pad = (s) => s.padEnd(12)
+    const out = [`<span class="d">${res.id}  ${apps[res.app]} asks for "smart"</span>`]
+    res.steps.slice(0, n).forEach((s, k) => {
+      const st = stalls[s.i]
+      out.push(`attempt ${k + 1}  ${pad(st.name)} ` + (s.ok ? `<span class="g">200 OK</span>  ${st.ms} ms` : `<span class="r">503 Overloaded</span>`))
+    })
+    if (n === res.steps.length) {
+      const end = res.steps.at(-1)
+      out.push(end.ok ? `<span class="d">${apps[res.app]} got one normal response</span>` : `<span class="r">every track is closed: ${apps[res.app]} gets a 503</span>`)
+    }
+    logEl.innerHTML = out.slice(-5).join('\n')
+  }
+
+  function clear() { timers.forEach(clearTimeout); timers = [] }
+
+  function send(a, animate) {
+    clear()
+    app = a
+    const res = route(a)
+    if (!animate || reduce) { shown = res; paint(res); logLines(res); return }
+    shown = null; paint({ ...res, steps: [] }, 0); logLines(res, 0)
+    let t = 300
+    res.steps.forEach((s, k) => {
+      timers.push(setTimeout(() => turn(s.i), t))
+      t += 1250
+      timers.push(setTimeout(() => { paint(res, k + 1); logLines(res, k + 1) }, t))
+      t += 450
+    })
+    timers.push(setTimeout(() => { shown = res; paint(res); logLines(res) }, t))
+    return t
+  }
+
+  // Until someone touches it, it runs three requests in turn.
+  const scenes = [[[0], 1], [[0, 1], 0], [[], 2]]
+  function autoplay() {
+    if (!auto) return
+    autoStep = (autoStep + 1) % scenes.length
+    const [shut, a] = scenes[autoStep]
+    closed.clear(); shut.forEach(i => closed.add(i))
+    const t = send(a, true)
+    timers.push(setTimeout(autoplay, t + 4500))
+  }
+  const stopAuto = () => { if (auto) { auto = false; clear() } }
+
+  function act(t) {
+    const s = t.closest('[data-i]'), a = t.closest('[data-a]')
+    if (!s && !a) return
+    stopAuto()
+    if (s) { const i = +s.dataset.i; closed.has(i) ? closed.delete(i) : closed.add(i); send(app, true) }
+    else send(+a.dataset.a, true)
+  }
+  el.addEventListener('click', (e) => act(e.target))
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(e.target) } })
+  document.getElementById('send').addEventListener('click', () => { stopAuto(); send(app, true) })
+  document.getElementById('open').addEventListener('click', () => { stopAuto(); closed.clear(); send(app, true) })
+
+  new ResizeObserver(draw).observe(el)
+  shown = route(1); shown.id = '01a264f7'
+  draw(); logLines(shown)
+  if (auto) timers.push(setTimeout(autoplay, 6000))
+}
+
+// Console gallery.
+{
+  const img = document.getElementById('shot'), cap = document.getElementById('shotcap'), btns = document.querySelectorAll('#pages button')
+  btns.forEach(b => {
+    b.addEventListener('click', () => {
+      btns.forEach(o => o.setAttribute('aria-pressed', o === b))
+      img.src = b.dataset.src; document.getElementById('shotlink').href = b.dataset.src; img.alt = b.dataset.alt; cap.textContent = b.dataset.cap
+    })
+    b.addEventListener('pointerenter', () => { new Image().src = b.dataset.src }, { once: true })
+  })
+}
+
+// Code tabs and copy buttons.
+{
+  document.querySelectorAll('[data-tabs]').forEach(box => {
+    const tabs = [...box.querySelectorAll('[role=tab]')], panels = [...box.querySelectorAll('[role=tabpanel]')]
+    const pick = (k, focus) => {
+      tabs.forEach((t, j) => { t.setAttribute('aria-selected', j === k); t.tabIndex = j === k ? 0 : -1 })
+      panels.forEach((p, j) => { p.hidden = j !== k })
+      if (focus) tabs[k].focus()
+    }
+    tabs.forEach((t, k) => {
+      t.addEventListener('click', () => pick(k))
+      t.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') pick((k + 1) % tabs.length, true)
+        if (e.key === 'ArrowLeft') pick((k - 1 + tabs.length) % tabs.length, true)
+      })
+    })
+    pick(0)
+  })
+  document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+    const pre = [...b.closest('.code').querySelectorAll('pre')].find(p => !p.hidden)
+    const text = pre.innerText.split('\n').map(l => l.replace(/\s+#.*$/, '')).join('\n').trim()
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied' } catch (e) { b.textContent = 'Press ⌘C' ; getSelection().selectAllChildren(pre) }
+    setTimeout(() => { b.textContent = 'Copy' }, 1600)
+  }))
 }
 </script>
 </body>
