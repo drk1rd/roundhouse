@@ -35,10 +35,12 @@ const (
 	ErrorSpike      Kind = "error_spike"      // a model's error rate is high
 	UsageSpilling   Kind = "usage_spilling"   // the database is unreachable; usage goes to disk
 	UsageLost       Kind = "usage_lost"       // usage records could not be stored at all
+	SpendSpike      Kind = "spend_spike"      // an application spent far above its usual hourly rate
+	BudgetForecast  Kind = "budget_forecast"  // a monthly budget is forecast to be exceeded
 )
 
 // AllKinds lists every kind, for config validation.
-var AllKinds = []Kind{KeyParked, KeyRecovered, CircuitOpen, CircuitClosed, BudgetThreshold, ErrorSpike, UsageSpilling, UsageLost}
+var AllKinds = []Kind{KeyParked, KeyRecovered, CircuitOpen, CircuitClosed, BudgetThreshold, ErrorSpike, UsageSpilling, UsageLost, SpendSpike, BudgetForecast}
 
 // Severity orders events.
 type Severity string

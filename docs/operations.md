@@ -72,9 +72,19 @@ Roundhouse posts alerts to Slack incoming webhooks, or as JSON to any URL.
 | `budget_threshold` | A key crossed a share of its daily or monthly budget (80% and 100% by default) |
 | `error_spike` | A model's error rate after all fallbacks crossed the threshold |
 | `usage_spilling`, `usage_lost` | Postgres is unreachable and usage is going to disk; records could not be stored at all |
+| `spend_spike` | An application's last hour cost at least 3 times its usual hour (the average of the previous 7 days) and at least $1. Checked every 10 minutes. |
+| `budget_forecast` | An application, team or customer is on track to exceed its monthly budget at the last 7 days' pace; says when it runs out. At most once a day each. |
 
 Each alert (event and subject) is sent at most once per `alerts.cooldown`.
 Every alert is also logged. Webhook URLs are treated as secrets.
+
+## Forecasts
+
+The **Overview** page shows each application's, team's and customer's spend
+so far this month, its average daily spend over the last 7 days, the
+projected month-end total at that pace, and its monthly budget: over
+budget, with the day it runs out, or the share of the budget it will use.
+The same data is at `GET /admin/api/forecast`.
 
 ## Tracing
 

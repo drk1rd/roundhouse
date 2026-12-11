@@ -364,6 +364,8 @@ alerts:
   cooldown: 30m
   budget_thresholds: [0.8, 1]
   error_rate: { threshold: 0.25, window: 5m, min_requests: 20 }
+  spend_spike: { factor: 3, min_usd: 1 }   # factor 0 turns it off
+  forecast: true                           # alert when a monthly budget will be exceeded
   webhooks:
     - url: "${SLACK_WEBHOOK_URL}"
       format: slack          # slack | json

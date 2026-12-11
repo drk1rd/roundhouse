@@ -112,6 +112,15 @@ type Alerts struct {
 		Window      Duration `yaml:"window"`
 		MinRequests int      `yaml:"min_requests"`
 	} `yaml:"error_rate"`
+	// SpendSpike alerts when an application's last hour cost Factor times
+	// its usual hour (and at least MinUSD). Factor 0 turns it off.
+	SpendSpike struct {
+		Factor *float64 `yaml:"factor"`
+		MinUSD *float64 `yaml:"min_usd"`
+	} `yaml:"spend_spike"`
+	// Forecast alerts once a day when a monthly budget is on track to be
+	// exceeded. Default true.
+	Forecast *bool `yaml:"forecast"`
 }
 
 // AlertWebhook is one destination.

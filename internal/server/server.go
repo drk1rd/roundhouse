@@ -29,6 +29,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/catalog"
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/export"
+	"github.com/drk1rd/roundhouse/internal/forecast"
 	"github.com/drk1rd/roundhouse/internal/guardrails"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/keys"
@@ -268,6 +269,21 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 func (s *Server) Start(ctx context.Context) {
 	s.audit.Start(ctx)
 	go s.orgs.Run(ctx, 30*time.Second)
+	if s.db != nil {
+		al := s.cfg.Alerts
+		w := &forecast.Watcher{DB: s.db, Notifier: s.alerts, Log: s.log, SpikeFactor: 3, SpikeMinUSD: 1, Forecast: true,
+			Keys: s.keys.List, Limits: s.orgs.Limits, Groups: s.orgs.Groups}
+		if al.SpendSpike.Factor != nil {
+			w.SpikeFactor = *al.SpendSpike.Factor
+		}
+		if al.SpendSpike.MinUSD != nil {
+			w.SpikeMinUSD = *al.SpendSpike.MinUSD
+		}
+		if al.Forecast != nil {
+			w.Forecast = *al.Forecast
+		}
+		go w.Run(ctx, 10*time.Minute)
+	}
 	go s.prices.Run(ctx, s.priceSources, s.cfg.Pricing.SyncInterval.D(), &http.Client{Timeout: 30 * time.Second})
 	go s.alerts.Run(ctx)
 	if s.clickhouse != nil {
@@ -371,6 +387,7 @@ func (s *Server) Handler() http.Handler {
 		s.registerMCPSettings(mux)
 		(&admin.Keys{Store: s.keys, DB: s.dbKeys, Budgets: s.budgets, Log: s.log}).Register(mux, s.admin)
 		(&admin.Groups{Store: s.orgs, Keys: s.keys, Budgets: s.budgets}).Register(mux, s.admin)
+		mux.Handle("GET /admin/api/forecast", s.admin(http.HandlerFunc(s.forecast)))
 		if s.db != nil {
 			(&admin.Handler{DB: s.db, Log: s.log, PayloadsEnabled: s.cfg.Payloads.Enabled}).Register(mux, s.admin)
 		} else {
@@ -655,4 +672,22 @@ func (s *Server) groupTags(k *auth.Key, tags map[string]string) map[string]strin
 		}
 	}
 	return tags
+}
+
+// forecast projects spend to the end of the month for every application,
+// team and customer.
+func (s *Server) forecast(w http.ResponseWriter, r *http.Request) {
+	if s.db == nil {
+		noDB(w, r)
+		return
+	}
+	list, err := forecast.Compute(r.Context(), s.db, time.Now(), s.keys.List(), s.orgs.Limits, s.orgs.Groups())
+	if err != nil {
+		s.dbFail(w, err)
+		return
+	}
+	if list == nil {
+		list = []forecast.Entry{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": list})
 }

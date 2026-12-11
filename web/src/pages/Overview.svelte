@@ -21,6 +21,7 @@
   let byModel = $state([])
   let byProvider = $state([])
   let recent = $state([])
+  let fc = $state([])
   let unit = $derived(RANGES.find((r) => r[1] === hours)?.[2] ?? 'day')
 
   async function load() {
@@ -39,6 +40,7 @@
         api('/admin/api/usage' + qs({ from, group_by: 'provider' })),
       ])
       recent = (await api('/admin/api/requests' + qs({ fallback: 'true', limit: 8 }))).data
+      api('/admin/api/forecast').then((r) => (fc = r.data.filter((x) => x.projected_month_usd > 0 || x.monthly_budget_usd > 0).slice(0, 8))).catch(() => {})
       total = t.data[0] ?? null
       prev = p.data[0] ?? null
       series = fillBuckets(s.data, hours, unit, unit)
@@ -139,6 +141,32 @@
     <BarList rows={providerRows} format={usd} {details} ariaLabel="Spend by provider" />
   </ChartCard>
 </div>
+
+<section class="card recent" class:loading>
+  <div class="card-head">
+    <div><h2>Month-end forecast</h2> <span class="card-sub">At the last 7 days' pace, against monthly budgets</span></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Who</th><th class="r">So far</th><th class="r">A day</th><th class="r">Projected</th><th class="r">Budget</th><th>Outlook</th></tr></thead>
+      <tbody>
+        {#each fc as f (f.kind + f.name)}
+          <tr>
+            <td><span class="strong">{f.name}</span> <span class="faint small">{f.kind}</span></td>
+            <td class="r">${f.month_to_date_usd.toFixed(2)}</td>
+            <td class="r">${f.daily_rate_usd.toFixed(2)}</td>
+            <td class="r strong">${f.projected_month_usd.toFixed(2)}</td>
+            <td class="r faint">{f.monthly_budget_usd ? '$' + f.monthly_budget_usd.toFixed(2) : 'None'}</td>
+            <td>{#if f.over_budget}<span class="status critical small">Over{f.runs_out_on ? ', runs out ' + new Date(f.runs_out_on).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }) : ''}</span>
+              {:else if f.monthly_budget_usd}<span class="status good small">{Math.round((f.projected_share || 0) * 100)}% of budget</span>{:else}<span class="faint small">No budget</span>{/if}</td>
+          </tr>
+        {:else}
+          <tr><td colspan="6" class="empty">No spend this month yet.</td></tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+</section>
 
 <section class="card recent" class:loading>
   <div class="card-head">
