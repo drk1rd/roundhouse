@@ -11,11 +11,12 @@
   import ModelSettings from './pages/ModelSettings.svelte'
   import MCPSettings from './pages/MCPSettings.svelte'
   import Audit from './pages/Audit.svelte'
+  import Groups from './pages/Groups.svelte'
 
   const nav = [
     { group: 'Monitoring', items: [['overview', 'Overview', Overview], ['usage', 'Usage and cost', Usage], ['requests', 'Request log', Requests], ['providers', 'Provider health', Providers]] },
     { group: 'Configuration', items: [['connections', 'Providers', ProviderSettings], ['models', 'Models', ModelSettings], ['tools', 'MCP servers', MCPSettings]] },
-    { group: 'Access', items: [['keys', 'Applications', Keys], ['audit', 'Audit log', Audit]] },
+    { group: 'Access', items: [['keys', 'Applications', Keys], ['groups', 'Teams and customers', Groups], ['audit', 'Audit log', Audit]] },
   ]
   const pages = nav.flatMap((g) => g.items)
 

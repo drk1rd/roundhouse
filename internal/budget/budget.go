@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/drk1rd/roundhouse/internal/auth"
@@ -36,7 +37,13 @@ type Tracker struct {
 	log *slog.Logger
 	// Shared, if set, syncs spend across nodes (Redis).
 	Shared Shared
+	// Groups, if set, names the teams and customers whose budgets a key's
+	// spend also counts against.
+	Groups func(key string) []string
 }
+
+// GroupKey is the counter name for a team or customer.
+func GroupKey(name string) string { return "group\x00" + name }
 
 // Shared is spend kept in common by several nodes.
 type Shared interface {
@@ -78,13 +85,23 @@ func (t *Tracker) Record(r *usage.Record) {
 	if r.CostUSD <= 0 || r.CostSource == "" {
 		return
 	}
+	names := []string{r.VirtualKey}
+	if t.Groups != nil {
+		for _, g := range t.Groups(r.VirtualKey) {
+			names = append(names, GroupKey(g))
+		}
+	}
 	t.mu.Lock()
-	s := t.current(r.VirtualKey)
-	s.dayUSD += r.CostUSD
-	s.monthUSD += r.CostUSD
+	for _, n := range names {
+		s := t.current(n)
+		s.dayUSD += r.CostUSD
+		s.monthUSD += r.CostUSD
+	}
 	t.mu.Unlock()
 	if t.Shared != nil {
-		t.Shared.Add(r.VirtualKey, r.CostUSD)
+		for _, n := range names {
+			t.Shared.Add(n, r.CostUSD)
+		}
 	}
 }
 
@@ -137,11 +154,21 @@ type Verdict struct {
 
 // Check decides whether k may make another request.
 func (t *Tracker) Check(k *auth.Key) Verdict {
-	l := k.Limits
+	return t.CheckLimits(k.Name, k.Limits, "This API key's")
+}
+
+// CheckGroup decides whether a team or customer may make another request.
+func (t *Tracker) CheckGroup(kind, name string, l auth.Limits) Verdict {
+	return t.CheckLimits(GroupKey(name), l, "The "+kind+" "+name+"'s")
+}
+
+// CheckLimits decides whether the counter name is within the budgets in l.
+// whose starts the message ("This API key's").
+func (t *Tracker) CheckLimits(name string, l auth.Limits, whose string) Verdict {
 	if l.DailyBudgetUSD <= 0 && l.MonthlyBudgetUSD <= 0 {
 		return Verdict{OK: true}
 	}
-	day, month := t.Spent(k.Name)
+	day, month := t.Spent(name)
 	now := t.now()
 	dayStart, monthStart := periods(now)
 	var over string
@@ -159,7 +186,7 @@ func (t *Tracker) Check(k *auth.Key) Verdict {
 	if l.BudgetMode == auth.BudgetSoft {
 		return Verdict{OK: true, Warning: over}
 	}
-	return Verdict{Message: "This API key's " + over + ". It resets at the start of the next UTC period.", RetryAfter: reset}
+	return Verdict{Message: whose + " " + over + ". It resets at the start of the next UTC period.", RetryAfter: reset}
 }
 
 // usd formats dollars: cents normally, more digits for tiny amounts.
@@ -186,15 +213,46 @@ func (t *Tracker) Reconcile(ctx context.Context) error {
 		return err
 	}
 	defer rows.Close()
+	if err := t.merge(rows, func(k string) string { return k }); err != nil {
+		return err
+	}
+	rows.Close()
+	return t.reconcileGroups(ctx, day, month)
+}
+
+// reconcileGroups totals spend per team and customer from their current
+// applications (and, for a customer, its teams' applications).
+func (t *Tracker) reconcileGroups(ctx context.Context, day, month time.Time) error {
+	rows, err := t.db.Query(ctx, `WITH spend AS (
+			SELECT vk.group_name AS g,
+				coalesce(sum(u.cost_usd) FILTER (WHERE u.hour >= $1), 0)::float8 AS d,
+				coalesce(sum(u.cost_usd), 0)::float8 AS m
+			FROM usage_hourly u JOIN virtual_keys vk ON vk.name = u.virtual_key AND vk.revoked_at IS NULL
+			WHERE u.hour >= $2 AND vk.group_name IS NOT NULL GROUP BY vk.group_name)
+		SELECT g, sum(d), sum(m) FROM (
+			SELECT g, d, m FROM spend
+			UNION ALL
+			SELECT gr.parent, s.d, s.m FROM spend s JOIN groups gr ON gr.name = s.g WHERE gr.parent IS NOT NULL
+		) x GROUP BY g`, day, month)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	return t.merge(rows, GroupKey)
+}
+
+// merge raises counters to the (name, day, month) rows read from the
+// database: memory has records still queued, the database other nodes'.
+func (t *Tracker) merge(rows pgx.Rows, name func(string) string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for rows.Next() {
-		var key string
+		var n string
 		var d, m float64
-		if err := rows.Scan(&key, &d, &m); err != nil {
+		if err := rows.Scan(&n, &d, &m); err != nil {
 			return err
 		}
-		s := t.current(key)
+		s := t.current(name(n))
 		s.dayUSD = math.Max(s.dayUSD, d)
 		s.monthUSD = math.Max(s.monthUSD, m)
 	}

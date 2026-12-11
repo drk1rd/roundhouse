@@ -34,6 +34,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/keys"
 	"github.com/drk1rd/roundhouse/internal/mcp"
 	"github.com/drk1rd/roundhouse/internal/metrics"
+	"github.com/drk1rd/roundhouse/internal/orgs"
 	"github.com/drk1rd/roundhouse/internal/pricing"
 	"github.com/drk1rd/roundhouse/internal/proxy"
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
@@ -74,6 +75,7 @@ type Server struct {
 	mcp             *mcp.Gateway
 	sso             *sso.Provider // nil: admin token only
 	audit           *audit.Log
+	orgs            *orgs.Store
 }
 
 // Options are the parts built outside the server.
@@ -231,6 +233,18 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 	s.api.Router = s.router
 	s.mcp = s.newMCPGateway()
 	s.audit = &audit.Log{DB: opts.DB, Log: log}
+	s.orgs = &orgs.Store{DB: opts.DB}
+	if opts.Shared != nil {
+		s.orgs.Changed = func() { opts.Shared.PublishKeysChanged(context.Background()) }
+	}
+	s.api.Orgs = s.orgs
+	budgets.Groups = func(key string) []string {
+		k, ok := s.keys.Get(key)
+		if !ok {
+			return nil
+		}
+		return s.orgs.ChainNames(k)
+	}
 	if c := cfg.Server.SSO; c != nil {
 		signKey := cfg.Server.SecretKey.Reveal()
 		if signKey == "" {
@@ -253,6 +267,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 // ends.
 func (s *Server) Start(ctx context.Context) {
 	s.audit.Start(ctx)
+	go s.orgs.Run(ctx, 30*time.Second)
 	go s.prices.Run(ctx, s.priceSources, s.cfg.Pricing.SyncInterval.D(), &http.Client{Timeout: 30 * time.Second})
 	go s.alerts.Run(ctx)
 	if s.clickhouse != nil {
@@ -267,6 +282,9 @@ func (s *Server) Start(ctx context.Context) {
 				}
 				if err := s.reloadCatalog(ctx); err != nil {
 					s.log.Warn("reloading providers and models after a change notice failed", "err", err)
+				}
+				if err := s.orgs.Load(ctx); err != nil {
+					s.log.Warn("reloading teams and tiers after a change notice failed", "err", err)
 				}
 			})
 		}
@@ -352,6 +370,7 @@ func (s *Server) Handler() http.Handler {
 		s.registerSettings(mux)
 		s.registerMCPSettings(mux)
 		(&admin.Keys{Store: s.keys, DB: s.dbKeys, Budgets: s.budgets, Log: s.log}).Register(mux, s.admin)
+		(&admin.Groups{Store: s.orgs, Keys: s.keys, Budgets: s.budgets}).Register(mux, s.admin)
 		if s.db != nil {
 			(&admin.Handler{DB: s.db, Log: s.log, PayloadsEnabled: s.cfg.Payloads.Enabled}).Register(mux, s.admin)
 		} else {
@@ -454,7 +473,7 @@ func (s *Server) authed(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := reqctx.From(r.Context())
 		if info.Key != nil { // already authenticated by a private endpoint URL
-			info.Tags = mergeTags(info.Key.Tags, r.Header.Get("X-Gateway-Tags"))
+			info.Tags = s.groupTags(info.Key, mergeTags(info.Key.Tags, r.Header.Get("X-Gateway-Tags")))
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -469,7 +488,7 @@ func (s *Server) authed(next http.Handler) http.Handler {
 			return
 		}
 		info.Key = key
-		info.Tags = mergeTags(key.Tags, r.Header.Get("X-Gateway-Tags"))
+		info.Tags = s.groupTags(key, mergeTags(key.Tags, r.Header.Get("X-Gateway-Tags")))
 		next.ServeHTTP(w, r)
 	})
 }
@@ -616,4 +635,24 @@ func retryBudget(c config.RetryBudget) *proxy.RetryBudget {
 		b.MinPerSecond = *c.MinPerSecond
 	}
 	return b
+}
+
+// groupTags adds team and customer tags (and theirs) to a request's tags,
+// without overriding tags the key or the request set.
+func (s *Server) groupTags(k *auth.Key, tags map[string]string) map[string]string {
+	extra := s.orgs.Tags(k)
+	if len(extra) == 0 {
+		return tags
+	}
+	out := make(map[string]string, len(tags)+len(extra)) // tags may be the key's own map
+	for a, b := range tags {
+		out[a] = b
+	}
+	tags = out
+	for a, b := range extra {
+		if _, ok := tags[a]; !ok {
+			tags[a] = b
+		}
+	}
+	return tags
 }

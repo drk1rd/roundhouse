@@ -15,12 +15,17 @@
   let connectMode = $state('off')
   let busy = $state(false)
   let copied = $state(false)
+  let groupList = $state([])
+  let tierList = $state([])
 
   async function load() {
     loading = true
     try {
       keys = (await api('/admin/api/keys')).data
       error = ''
+      Promise.all([api('/admin/api/groups'), api('/admin/api/tiers')])
+        .then(([g, t]) => { groupList = g.data; tierList = t.data })
+        .catch(() => {})
     } catch (e) {
       error = e.message
     } finally {
@@ -31,7 +36,7 @@
     load()
   })
 
-  const blank = { name: '', models: '', tags: '', rpm: 0, tpm: 0, daily_budget_usd: 0, monthly_budget_usd: 0, budget_mode: 'hard', expires_at: '', disabled: false, allow_overrides: false, endpoint_mode: 'off', mcp_tools: '' }
+  const blank = { name: '', models: '', tags: '', rpm: 0, tpm: 0, daily_budget_usd: 0, monthly_budget_usd: 0, budget_mode: 'hard', expires_at: '', disabled: false, allow_overrides: false, endpoint_mode: 'off', mcp_tools: '', group: '', tier: '' }
   const origin = location.origin
   const modes = [
     { id: 'off', title: 'Shared URL with an API key', text: 'Every application uses the same address and sends its own key. The default.' },
@@ -53,6 +58,7 @@
       budget_mode: k.limits.budget_mode, expires_at: k.expires_at ? k.expires_at.slice(0, 16) : '', disabled: k.disabled,
       allow_overrides: !!k.allow_overrides,
       mcp_tools: (k.mcp_tools || []).join(', '),
+      group: k.group || '', tier: k.tier || '',
     }
   }
 
@@ -75,6 +81,8 @@
       disabled: f.disabled,
       allow_overrides: f.allow_overrides,
       mcp_tools: f.mcp_tools.split(',').map((s) => s.trim()).filter(Boolean),
+      group: f.group,
+      tier: f.tier,
     }
   }
 
@@ -191,6 +199,7 @@
             <td>
               <div class="name">{k.name}</div>
               <div class="faint mono">{k.source === 'config' ? 'config file' : k.prefix}</div>
+              {#if k.group || k.tier}<div class="faint small">{[k.group, k.tier && k.tier + ' tier'].filter(Boolean).join(', ')}</div>{/if}
               {#if Object.keys(k.tags || {}).length}<div class="tags">{#each Object.entries(k.tags) as [a, b]}<span class="tag">{a}={b}</span>{/each}</div>{/if}
             </td>
             <td><Status state={keyState(k)} />{#if k.expires_at}<div class="faint small">expires {when(k.expires_at)}</div>{/if}</td>
@@ -251,6 +260,14 @@
           {/each}
         </fieldset>
       {/if}
+      <div class="two">
+        <label class="field">Team or customer <span class="hint">Its limits and budget apply too</span>
+          <select class="input" bind:value={editing.group}><option value="">None</option>{#each groupList as g}<option value={g.name}>{g.name} ({g.kind}{g.parent ? ', ' + g.parent : ''})</option>{/each}</select>
+        </label>
+        <label class="field">Tier <span class="hint">Fills limits left at zero</span>
+          <select class="input" bind:value={editing.tier}><option value="">None</option>{#each tierList as t}<option value={t.name}>{t.name}</option>{/each}</select>
+        </label>
+      </div>
       <label class="field">Allowed models <span class="hint">Comma-separated globs, such as smart, openrouter/*. Empty allows all.</span><input class="input" bind:value={editing.models} /></label>
       <label class="field">Allowed MCP tools <span class="hint">Comma-separated globs on server__tool, such as github__get_*. Empty allows every tool.</span><input class="input mono" bind:value={editing.mcp_tools} placeholder="github__*, search__query" /></label>
       <label class="field">Tags <span class="hint">key=value pairs added to all of this key's usage.</span><input class="input" bind:value={editing.tags} placeholder="team=payments, env=prod" /></label>

@@ -401,6 +401,10 @@ type VirtualKey struct {
 	// MCPTools limits which MCP tools (globs on "server__tool") the key may
 	// use through the MCP gateway. Empty: all.
 	MCPTools []string `yaml:"mcp_tools"`
+	// Group and Tier name a team or customer and a tier, created in the
+	// console (they live in the database).
+	Group string `yaml:"group"`
+	Tier  string `yaml:"tier"`
 }
 
 // Duration is a time.Duration written as "30s" in YAML.

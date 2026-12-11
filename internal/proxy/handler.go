@@ -27,6 +27,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/cache"
 	"github.com/drk1rd/roundhouse/internal/guardrails"
 	"github.com/drk1rd/roundhouse/internal/health"
+	"github.com/drk1rd/roundhouse/internal/orgs"
 	"github.com/drk1rd/roundhouse/internal/pricing"
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
@@ -57,6 +58,7 @@ type Handler struct {
 	OnGuardrail  func(rule, action string)
 	Payloads     *PayloadPolicy // nil: request and response bodies are not stored
 	Retries      *RetryBudget   // nil: no retry budget
+	Orgs         *orgs.Store    // nil: no teams, customers or tiers
 }
 
 // ChatCompletions handles POST /v1/chat/completions.
@@ -159,39 +161,73 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 		wantUsage: gjson.GetBytes(body, "stream_options.include_usage").Bool(),
 	}
 
-	// Budget first, so a refused request doesn't use up rate limit.
+	// Budget first, so a refused request doesn't use up rate limit. The
+	// application's limits (filled in by its tier) and every team and
+	// customer above it must all have room.
 	lim := info.Key.Limits
-	if v := h.Budgets.Check(info.Key); !v.OK {
-		e := apierr.New(http.StatusTooManyRequests, apierr.TypeInsufficientQuota, "budget_exceeded", v.Message)
-		e.RetryAfter = ceilSeconds(v.RetryAfter)
-		h.refuse(w, o, rec, e, "budget_exceeded")
-		return
-	} else if v.Warning != "" {
-		w.Header().Set("X-Gateway-Budget-Warning", "This API key's "+v.Warning)
+	var chain []*orgs.Group
+	if h.Orgs != nil {
+		lim = h.Orgs.Limits(info.Key)
+		chain = h.Orgs.Chain(info.Key)
+	}
+	verdicts := []budget.Verdict{h.Budgets.CheckLimits(info.Key.Name, lim, "This API key's")}
+	for _, g := range chain {
+		verdicts = append(verdicts, h.Budgets.CheckGroup(g.Kind, g.Name, g.Limits))
+	}
+	for _, v := range verdicts {
+		if !v.OK {
+			e := apierr.New(http.StatusTooManyRequests, apierr.TypeInsufficientQuota, "budget_exceeded", v.Message)
+			e.RetryAfter = ceilSeconds(v.RetryAfter)
+			h.refuse(w, o, rec, e, "budget_exceeded")
+			return
+		}
+		if v.Warning != "" {
+			w.Header().Add("X-Gateway-Budget-Warning", v.Warning)
+		}
 	}
 	est := 0
-	if lim.TPM > 0 {
+	needEst := lim.TPM > 0
+	for _, g := range chain {
+		needEst = needEst || g.Limits.TPM > 0
+	}
+	if needEst {
 		est = o.estimate(body)
 	}
 	d := h.Limits.Admit(info.Key.Name, lim.RPM, lim.TPM, est)
 	setRateHeaders(w.Header(), lim, d)
+	who := "this API key"
+	for i := 0; d.OK && i < len(chain); i++ {
+		g := chain[i]
+		if g.Limits.RPM > 0 || g.Limits.TPM > 0 {
+			d = h.Limits.Admit(budget.GroupKey(g.Name), g.Limits.RPM, g.Limits.TPM, est)
+			if !d.OK {
+				who, lim = "the "+g.Kind+" "+g.Name, g.Limits
+			}
+		}
+	}
 	if !d.OK {
 		what := fmt.Sprintf("%d requests per minute", lim.RPM)
 		if d.Reason == "tpm" {
 			what = fmt.Sprintf("%d tokens per minute", lim.TPM)
 		}
 		e := apierr.New(http.StatusTooManyRequests, apierr.TypeRateLimit, "rate_limit_exceeded",
-			"Rate limit reached for this API key: "+what+". Try again later.")
+			"Rate limit reached for "+who+": "+what+". Try again later.")
 		e.RetryAfter = ceilSeconds(d.RetryAfter)
 		h.refuse(w, o, rec, e, "rate_limited_"+d.Reason)
 		return
 	}
+	lim = h.keyLimits(info.Key)
 
 	ckey, cmode, hit := h.cacheLookup(r, o, route, rec, body)
 	switch cmode {
 	case cacheHit:
 		if lim.TPM > 0 {
 			h.Limits.Settle(info.Key.Name, lim.TPM, -est) // no tokens used
+		}
+		for _, g := range chain {
+			if g.Limits.TPM > 0 {
+				h.Limits.Settle(budget.GroupKey(g.Name), g.Limits.TPM, -est)
+			}
 		}
 		h.serveCached(w, rec, hit)
 		return
@@ -205,8 +241,14 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 	if cmode == cacheMiss || cmode == cacheRefresh {
 		h.cacheStore(r, route, rec, ex.okBody, ckey)
 	}
+	used := int(rec.PromptTokens+rec.CompletionTokens) - est
 	if lim.TPM > 0 {
-		h.Limits.Settle(info.Key.Name, lim.TPM, int(rec.PromptTokens+rec.CompletionTokens)-est)
+		h.Limits.Settle(info.Key.Name, lim.TPM, used)
+	}
+	for _, g := range chain {
+		if g.Limits.TPM > 0 {
+			h.Limits.Settle(budget.GroupKey(g.Name), g.Limits.TPM, used)
+		}
 	}
 	rec.Calls = ex.attempts
 	rec.Latency = time.Since(start)
@@ -216,6 +258,14 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 		}
 	}
 	h.record(w, rec)
+}
+
+// keyLimits is the application's own limits with its tier filled in.
+func (h *Handler) keyLimits(k *auth.Key) auth.Limits {
+	if h.Orgs != nil {
+		return h.Orgs.Limits(k)
+	}
+	return k.Limits
 }
 
 func (h *Handler) guardrailHit(rule, action string, n int) {

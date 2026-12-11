@@ -48,11 +48,11 @@ var clientClasses = map[string]bool{
 
 // Record implements usage.Sink.
 func (w *Watcher) Record(r *usage.Record) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.now == nil {
 		w.now = time.Now
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	if w.fired == nil {
 		w.fired, w.routes = map[string]bool{}, map[string]*errWindow{}
 	}

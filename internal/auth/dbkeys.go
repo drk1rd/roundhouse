@@ -38,6 +38,8 @@ type KeySpec struct {
 	Disabled         *bool              `json:"disabled"`
 	AllowOverrides   *bool              `json:"allow_overrides"`
 	MCPTools         *[]string          `json:"mcp_tools"`
+	Group            *string            `json:"group"` // "" removes it
+	Tier             *string            `json:"tier"`  // "" removes it
 }
 
 func (s *KeySpec) validate(creating bool) error {
@@ -105,7 +107,7 @@ func (d *DBKeys) loadAndNotify(ctx context.Context) error {
 const keyCols = `id::text, name, key_hash, key_prefix, prev_key_hash, prev_valid_until, models, tags,
 	rpm, tpm, coalesce(daily_budget_usd, 0)::float8, coalesce(monthly_budget_usd, 0)::float8,
 	budget_mode, expires_at, disabled, created_at, updated_at, allow_overrides,
-	endpoint_hash, coalesce(endpoint_hint, ''), endpoint_mode, mcp_tools`
+	endpoint_hash, coalesce(endpoint_hint, ''), endpoint_mode, mcp_tools, coalesce(group_name, ''), coalesce(tier, '')`
 
 func scanKey(row pgx.CollectableRow) (*Key, error) {
 	k := &Key{Source: SourceDB}
@@ -114,7 +116,7 @@ func scanKey(row pgx.CollectableRow) (*Key, error) {
 	err := row.Scan(&k.ID, &k.Name, &hash, &k.Prefix, &prev, &prevUntil, &k.Models, &k.Tags,
 		&k.Limits.RPM, &k.Limits.TPM, &k.Limits.DailyBudgetUSD, &k.Limits.MonthlyBudgetUSD,
 		&k.Limits.BudgetMode, &k.ExpiresAt, &k.Disabled, &k.CreatedAt, &k.UpdatedAt, &k.AllowOverrides,
-		&ep, &k.EndpointHint, &k.EndpointMode, &k.MCPTools)
+		&ep, &k.EndpointHint, &k.EndpointMode, &k.MCPTools, &k.Group, &k.Tier)
 	if err != nil {
 		return nil, err
 	}
@@ -193,11 +195,11 @@ func (d *DBKeys) Create(ctx context.Context, spec KeySpec) (string, *Key, error)
 	}
 	rows, err := d.DB.Query(ctx, `INSERT INTO virtual_keys
 		(name, key_hash, key_prefix, models, tags, rpm, tpm, daily_budget_usd, monthly_budget_usd,
-		 budget_mode, expires_at, disabled, allow_overrides, mcp_tools)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, nullif($8::numeric, 0), nullif($9::numeric, 0), $10, $11, $12, $13, $14)
+		 budget_mode, expires_at, disabled, allow_overrides, mcp_tools, group_name, tier)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, nullif($8::numeric, 0), nullif($9::numeric, 0), $10, $11, $12, $13, $14, $15, $16)
 		RETURNING `+keyCols,
 		*spec.Name, hash[:], DisplayPrefix(secret), models, tags, deref(spec.RPM), deref(spec.TPM),
-		deref(spec.DailyBudgetUSD), deref(spec.MonthlyBudgetUSD), mode, spec.ExpiresAt, deref(spec.Disabled), deref(spec.AllowOverrides), mcpTools)
+		deref(spec.DailyBudgetUSD), deref(spec.MonthlyBudgetUSD), mode, spec.ExpiresAt, deref(spec.Disabled), deref(spec.AllowOverrides), mcpTools, nilIfEmpty(derefS(spec.Group)), nilIfEmpty(derefS(spec.Tier)))
 	if err != nil {
 		return "", nil, err
 	}
@@ -257,6 +259,12 @@ func (d *DBKeys) Update(ctx context.Context, name string, spec KeySpec) (*Key, e
 	}
 	if spec.MCPTools != nil {
 		set("mcp_tools", *spec.MCPTools)
+	}
+	if spec.Group != nil {
+		set("group_name", nilIfEmpty(*spec.Group))
+	}
+	if spec.Tier != nil {
+		set("tier", nilIfEmpty(*spec.Tier))
 	}
 	if spec.AllowOverrides != nil {
 		set("allow_overrides", *spec.AllowOverrides)
@@ -383,6 +391,9 @@ func mapErr(err error) error {
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		return ErrNameTaken
 	}
+	if errors.As(err, &pe) && pe.Code == "23503" {
+		return fmt.Errorf("%w: no such team, customer or tier", ErrBadRequest)
+	}
 	return err
 }
 
@@ -399,4 +410,18 @@ func nilIfZero(v float64) any {
 		return nil
 	}
 	return v
+}
+
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func derefS(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }

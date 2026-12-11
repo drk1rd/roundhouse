@@ -38,6 +38,9 @@ every application used and spent.
   every tool call logged.
 - **Single sign-on, roles and an audit log, free.** OpenID Connect sign-in
   with viewer, operator and admin roles, and a record of every change.
+- **Teams, customers and tiers.** Group applications under teams and
+  customers with nested budgets and rate limits, and give applications
+  named limit tiers.
 - **Three ways to connect.** Each application or tenant uses the shared URL
   with its own key, a private URL plus its key, or a private URL alone.
 - **Keys, limits and budgets.** A virtual key per application with model

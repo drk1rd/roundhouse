@@ -202,10 +202,42 @@ virtual_keys:
 | `budget_mode` | `hard` (default) refuses with `429 insufficient_quota`. `soft` allows the request and adds `X-Gateway-Budget-Warning`. |
 | `allow_overrides` | Lets the key send `X-Gateway-Route` and `X-Gateway-No-Fallback`. |
 | `expires_at`, `disabled` | Turn the key off at a set time, or now. |
+| `mcp_tools` | MCP tools the application may use, globs on `server__tool`. Empty allows all. See [MCP gateway](mcp.md). |
+| `group` | The team or customer it belongs to (created in the console). |
+| `tier` | A tier whose limits fill in any of the above left at 0. |
 
 Applications created in the console can also get a private URL; see
 [connecting applications](api.md#connecting-applications). Keys in this file
 use the shared URL.
+
+### Teams, customers and tiers
+
+Applications can be grouped under a **team**, and teams under a
+**customer**, from the console (**Access, Teams and customers**) or the
+admin API. Each group has its own requests and tokens per minute and daily
+and monthly budgets, and they apply at every level: a request has to fit
+its application's limits, its team's and its customer's. A customer's
+spend includes all of its teams' applications, so one tenant's budget
+covers everything it runs.
+
+Every request from a grouped application carries the tags `team=<name>`
+and `customer=<name>` (plus any tags set on the groups), so **Usage and
+cost, Split by tag** reports spend per team or per customer.
+
+A **tier** is a named set of limits (for example free, pro, enterprise).
+An application on a tier uses the tier's limits for any of its own that
+are 0, so changing a tier changes every application on it at once.
+
+```bash
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/groups \
+  -d '{"name":"acme","kind":"customer","monthly_budget_usd":500}'
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/groups \
+  -d '{"name":"acme-support","kind":"team","parent":"acme","rpm":600}'
+curl -X POST -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/tiers \
+  -d '{"name":"pro","rpm":300,"tpm":1000000,"monthly_budget_usd":200}'
+curl -X PATCH -H "Authorization: Bearer $ADMIN" https://llm.example.com/admin/api/keys/support-bot \
+  -d '{"group":"acme-support","tier":"pro"}'
+```
 
 ## guardrails
 

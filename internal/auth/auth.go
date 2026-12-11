@@ -70,6 +70,10 @@ type Key struct {
 	// MCPTools are globs on "server__tool" naming the MCP tools this
 	// application may list and call. Empty means every tool.
 	MCPTools []string `json:"mcp_tools"`
+	// Group is the team or customer the application belongs to; Tier names
+	// a limit template that fills the application's unset limits.
+	Group string `json:"group"`
+	Tier  string `json:"tier"`
 
 	creds    []credential
 	endpoint [32]byte // SHA-256 of the URL token, when EndpointMode is not off
@@ -154,7 +158,7 @@ func NewStore(vks []config.VirtualKey, log *slog.Logger) *Store {
 				RPM: vk.RPM, TPM: vk.TPM, DailyBudgetUSD: vk.DailyBudgetUSD,
 				MonthlyBudgetUSD: vk.MonthlyBudgetUSD, BudgetMode: mode,
 			},
-			ExpiresAt: vk.ExpiresAt, Disabled: vk.Disabled, AllowOverrides: vk.AllowOverrides, MCPTools: vk.MCPTools,
+			ExpiresAt: vk.ExpiresAt, Disabled: vk.Disabled, AllowOverrides: vk.AllowOverrides, MCPTools: vk.MCPTools, Group: vk.Group, Tier: vk.Tier,
 			EndpointMode: EndpointOff,
 			creds:        []credential{{hash: h}},
 		})
