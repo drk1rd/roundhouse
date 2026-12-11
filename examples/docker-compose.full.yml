@@ -1,0 +1,69 @@
+# Roundhouse with Postgres, Redis and ClickHouse, two gateway instances.
+#
+#   cp roundhouse.example.yaml examples/roundhouse.yaml
+#   # add to it:
+#   #   redis: { url: "${REDIS_URL}" }
+#   #   clickhouse: { url: http://clickhouse:8123 }
+#   cp deploy/.env.example examples/.env   # fill it in
+#   docker compose -f examples/docker-compose.full.yml up -d
+#
+# Instances answer on ports 8080 and 8081; put a load balancer in front.
+
+x-roundhouse: &roundhouse
+  image: ghcr.io/drk1rd/roundhouse:latest
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://roundhouse:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/roundhouse?sslmode=disable
+    REDIS_URL: redis://redis:6379/0
+  volumes:
+    - ./roundhouse.yaml:/etc/roundhouse/roundhouse.yaml:ro
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  read_only: true
+  security_opt: [ "no-new-privileges:true" ]
+  cap_drop: [ ALL ]
+  stop_grace_period: 90s
+
+services:
+  roundhouse-1:
+    <<: *roundhouse
+    ports: [ "8080:8080" ]
+  roundhouse-2:
+    <<: *roundhouse
+    ports: [ "8081:8080" ]
+
+  postgres:
+    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: roundhouse
+      POSTGRES_DB: roundhouse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [ "pgdata:/var/lib/postgresql/data" ]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U roundhouse -d roundhouse"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8-alpine@sha256:87e0a5b72f5465b18eacca7c76850e7ff551c9795c50e451f5646299e5e24146
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"   # default user without a password; only reachable inside this network
+    volumes: [ "chdata:/var/lib/clickhouse" ]
+
+volumes:
+  pgdata:
+  chdata:

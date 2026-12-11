@@ -39,7 +39,7 @@ usage:
   # flush_interval: 500ms
 
 pricing:
-  sync_interval: 6h
+  sync_interval: 6h              # refresh prices and context windows from OpenRouter
 
 # ---------------------------------------------------------------------------
 # Redis (optional): needed only to run several Roundhouse instances as one.
@@ -48,7 +48,18 @@ pricing:
 # ---------------------------------------------------------------------------
 # redis:
 #   url: "${REDIS_URL}"          # redis://:password@redis:6379/0 or rediss://
-#   prefix: "rh:"              # refresh prices and context windows from OpenRouter
+#   prefix: "rh:"
+
+# ---------------------------------------------------------------------------
+# ClickHouse (optional): also send every request record to ClickHouse for
+# analytics. Postgres stays the system of record. The table is created for you.
+# ---------------------------------------------------------------------------
+# clickhouse:
+#   url: http://clickhouse:8123
+#   database: default
+#   table: roundhouse_requests
+#   # user: roundhouse
+#   # password: "${CLICKHOUSE_PASSWORD}"
 
 # ---------------------------------------------------------------------------
 # Tracing (OpenTelemetry, OTLP/HTTP). One span per request, one per upstream
@@ -71,6 +82,24 @@ alerts:
   #   - url: "${SLACK_WEBHOOK_URL}"
   #     format: slack            # slack | json
   #     # events: [key_parked, circuit_open, budget_threshold, error_spike, usage_spilling, usage_lost]
+
+# ---------------------------------------------------------------------------
+# Guardrails: check request text before it reaches a provider. A rule either
+# blocks the request (400 guardrail_blocked) or redacts what it matched.
+# Built-in detectors: email, credit_card, us_ssn, aws_access_key,
+# private_key, api_key. patterns are your own regular expressions (RE2).
+# models and keys are globs that limit where a rule applies (empty = all).
+# ---------------------------------------------------------------------------
+# guardrails:
+#   - name: pii
+#     action: redact
+#     detectors: [email, credit_card]
+#   - name: secrets
+#     action: block
+#     detectors: [aws_access_key, private_key, api_key]
+#     # patterns: [ "(?i)internal project name" ]
+#     # models: [ "smart" ]
+#     # keys: [ "support-*" ]
 
 # ---------------------------------------------------------------------------
 # Reliability: how failures are handled. All optional; these are the defaults.
@@ -231,6 +260,8 @@ models:
 #   monthly_budget_usd          spend per UTC month
 #   budget_mode: hard | soft    hard refuses once spent (429 insufficient_quota);
 #                               soft allows but adds X-Gateway-Budget-Warning
+#   allow_overrides: true       lets the key send X-Gateway-Route (use one
+#                               target) and X-Gateway-No-Fallback
 # ---------------------------------------------------------------------------
 virtual_keys:
   - name: billing-service
