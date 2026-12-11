@@ -85,6 +85,8 @@ type ModelSpec struct {
 	// threshold. Needs CacheTTL.
 	CacheEmbeddingModel string   `json:"cache_embedding_model,omitempty"`
 	CacheThreshold      float64  `json:"cache_threshold,omitempty"`
+	ShadowModel         string   `json:"shadow_model,omitempty"`
+	ShadowPercent       float64  `json:"shadow_percent,omitempty"`
 	FailOverOn          []string `json:"fail_over_on,omitempty"` // empty_reply, invalid_json
 }
 
@@ -282,6 +284,9 @@ func ModelToConfig(m ModelSpec) (config.Model, error) {
 		cm.Hedge = &config.Hedge{After: m.HedgeAfter}
 	}
 	cm.FailOverOn = m.FailOverOn
+	if m.ShadowModel != "" {
+		cm.Shadow = &config.Shadow{Model: m.ShadowModel, Percent: m.ShadowPercent}
+	}
 	return cm, nil
 }
 

@@ -170,6 +170,7 @@ models:
 | `cache.semantic.threshold` | `0.95` | Cosine similarity needed to reuse an answer. Lower reuses more, and risks answering a slightly different question. |
 | `hedge.after` | off | A duration such as `2s`, or `auto` (1.5 times the first target's usual latency, between 200ms and 10s). If the first target has not answered by then, the next target is called too and the first answer wins. See [hedged requests](architecture.md#hedged-requests). |
 | `fail_over_on` | none | Successful replies that still move on to the next target: `empty_reply` (no text and no tool call) and `invalid_json` (the request set `response_format` to JSON and the reply is not JSON). Non-streaming requests only. |
+| `shadow.model`, `shadow.percent` | off | Copy this share of successful requests to another model name in the background, to compare it. See [shadow traffic](prompts.md#shadow-traffic). |
 
 Aliases are matched exactly first, then by wildcard.
 

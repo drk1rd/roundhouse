@@ -53,7 +53,7 @@
   function startCreate() {
     formError = ''
     form = { create: true, alias: '', strategy: 'fallback', targets: [{ provider: providers[0]?.name || '', model: '', weight: 1, context_window: '' }],
-      max_attempts: '', ttft: '', idle: '', total: '', cache_ttl: '', cache_scope: 'key', hedge_after: '', empty_reply: false, invalid_json: false, cache_embedding_model: '', cache_threshold: '' }
+      max_attempts: '', ttft: '', idle: '', total: '', cache_ttl: '', cache_scope: 'key', hedge_after: '', empty_reply: false, invalid_json: false, cache_embedding_model: '', cache_threshold: '', shadow_model: '', shadow_percent: '' }
     discover(form.targets[0].provider)
   }
   function startEdit(m) {
@@ -64,6 +64,7 @@
       max_attempts: m.max_attempts || '', ttft: m.ttft || '', idle: m.idle || '', total: m.total || '',
       cache_ttl: m.cache_ttl || '', cache_scope: m.cache_scope || 'key', hedge_after: m.hedge_after || '',
       cache_embedding_model: m.cache_embedding_model || '', cache_threshold: m.cache_threshold || '',
+      shadow_model: m.shadow_model || '', shadow_percent: m.shadow_percent || '',
       empty_reply: (m.fail_over_on || []).includes('empty_reply'), invalid_json: (m.fail_over_on || []).includes('invalid_json'),
     }
     for (const t of form.targets) discover(t.provider)
@@ -89,6 +90,10 @@
       }
     }
     if (f.hedge_after.trim()) b.hedge_after = f.hedge_after.trim()
+    if (f.shadow_model.trim() && +f.shadow_percent) {
+      b.shadow_model = f.shadow_model.trim()
+      b.shadow_percent = +f.shadow_percent
+    }
     const fo = [f.empty_reply && 'empty_reply', f.invalid_json && 'invalid_json'].filter(Boolean)
     if (fo.length) b.fail_over_on = fo
     return b
@@ -228,6 +233,8 @@
             <datalist id="aliases">{#each list as m}<option value={m.alias}></option>{/each}</datalist>
           </label>
           <label class="field">Similarity needed <span class="hint">0 to 1. Default 0.95; lower reuses more</span><input class="input" type="number" min="0" max="1" step="0.01" bind:value={form.cache_threshold} placeholder="0.95" /></label>
+          <label class="field">Shadow model <span class="hint">Copy a share of successful requests to this model in the background, to compare before switching</span><input class="input mono" bind:value={form.shadow_model} placeholder="candidate" list="aliases" /></label>
+          <label class="field">Share to copy, % <span class="hint">Copies cost tokens and count toward budgets</span><input class="input" type="number" min="0" max="100" step="1" bind:value={form.shadow_percent} placeholder="5" /></label>
           <label class="field">Hedge after <span class="hint">If the first target is this slow, also call the next; the first answer wins. A duration or auto. Empty: off</span><input class="input" bind:value={form.hedge_after} placeholder="auto" /></label>
           <div class="field"><span>Fail over on <span class="hint">Successful replies that still try the next target. Non-streaming only</span></span>
             <label class="check"><input type="checkbox" bind:checked={form.empty_reply} /> Empty reply</label>

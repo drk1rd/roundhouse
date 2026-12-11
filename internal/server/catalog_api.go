@@ -568,6 +568,9 @@ func modelSpecOf(m config.Model) catalog.ModelSpec {
 		ms.HedgeAfter = m.Hedge.After
 	}
 	ms.FailOverOn = m.FailOverOn
+	if m.Shadow != nil {
+		ms.ShadowModel, ms.ShadowPercent = m.Shadow.Model, m.Shadow.Percent
+	}
 	return ms
 }
 

@@ -382,6 +382,15 @@ type Model struct {
 	// FailOverOn lists unusable 2xx replies that move on to the next
 	// target: empty_reply, invalid_json. Non-streaming requests only.
 	FailOverOn []string `yaml:"fail_over_on"`
+	// Shadow sends a copy of a share of successful requests to another
+	// model name in the background, to compare it before switching.
+	Shadow *Shadow `yaml:"shadow"`
+}
+
+// Shadow configures shadow traffic for a model.
+type Shadow struct {
+	Model   string  `yaml:"model"`   // a model name on this gateway
+	Percent float64 `yaml:"percent"` // share of successful requests, 0-100
 }
 
 // Hedge configures hedged requests. After is a duration, or "auto" for
@@ -958,6 +967,16 @@ func (c *Config) Validate() error {
 		}
 		if d, _, err := m.Hedge.HedgeDelay(); err != nil || d < 0 {
 			add("%s.hedge.after: use a duration such as 2s, or auto", where)
+		}
+		if sh := m.Shadow; sh != nil {
+			if sh.Model == "" || sh.Model == name {
+				add("%s.shadow.model: another model name on this gateway is required", where)
+			} else if _, ok := c.Models[sh.Model]; !ok {
+				add("%s.shadow.model: no model named %q", where, sh.Model)
+			}
+			if sh.Percent <= 0 || sh.Percent > 100 {
+				add("%s.shadow.percent: must be between 0 and 100", where)
+			}
 		}
 		for _, v := range m.FailOverOn {
 			if !slices.Contains(FailOverOnValues, v) {

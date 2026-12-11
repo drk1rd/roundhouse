@@ -49,6 +49,9 @@ every application used and spent.
 - **Pluggable guardrails.** Patterns, prompt-injection detection, OpenAI
   moderation, Presidio PII redaction, an LLM judge or your own webhook, on
   requests or replies, blocking or in the background.
+- **Prompts and experiments.** Versioned prompt templates with canary
+  releases, shadow traffic to candidate models, and per-request feedback
+  to compare them on outcome.
 - **Three ways to connect.** Each application or tenant uses the shared URL
   with its own key, a private URL plus its key, or a private URL alone.
 - **Keys, limits and budgets.** A virtual key per application with model
@@ -189,6 +192,7 @@ are in [architecture](docs/architecture.md).
 | [Configuration](docs/configuration.md) | Every setting, with defaults |
 | [Providers](docs/providers.md) | OpenAI-compatible, Anthropic, Azure, Bedrock; format translation; Claude Code |
 | [API](docs/api.md) | Model endpoints, headers, errors and the admin API |
+| [Prompts and experiments](docs/prompts.md) | Prompt templates, canaries, shadow traffic, feedback |
 | [MCP gateway](docs/mcp.md) | One MCP endpoint for your tool servers, per-application tools, call logging |
 | [Deployment](docs/deployment.md) | Docker, binaries, reverse proxies, several instances, Kubernetes |
 | [Operations](docs/operations.md) | Console, metrics, alerts, tracing, ClickHouse, outages |

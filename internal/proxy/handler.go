@@ -29,6 +29,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/orgs"
 	"github.com/drk1rd/roundhouse/internal/pricing"
+	"github.com/drk1rd/roundhouse/internal/prompts"
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
@@ -61,6 +62,7 @@ type Handler struct {
 	Retries      *RetryBudget    // nil: no retry budget
 	Orgs         *orgs.Store     // nil: no teams, customers or tiers
 	Semantic     *semcache.Index // nil: no semantic cache
+	Prompts      *prompts.Store  // nil: no prompt templates
 }
 
 // ChatCompletions handles POST /v1/chat/completions.
@@ -92,6 +94,18 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 	if aerr != nil {
 		o.writeError(w, aerr)
 		return
+	}
+	var promptTags map[string]string
+	if h.Prompts != nil && (o.name() == "chat" || o.name() == "messages") {
+		applied, used, err := h.Prompts.Apply(body, o.name())
+		if err != nil {
+			o.writeError(w, apierr.BadRequest(strings.TrimPrefix(err.Error(), "invalid prompt: ")).WithParam("prompt"))
+			return
+		}
+		if used {
+			body = applied.Body
+			promptTags = map[string]string{"prompt": applied.Name, "prompt_version": prompts.VersionTag(applied.Version)}
+		}
 	}
 	model := gjson.GetBytes(body, "model")
 	if model.Type != gjson.String || model.Str == "" {
@@ -128,6 +142,16 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 		UserAgent:      r.UserAgent(),
 	}
 	defer func() { endRequestSpan(span, rec) }() // every path below, refusals and cache hits included
+	if promptTags != nil {
+		tags := make(map[string]string, len(rec.Tags)+2)
+		for k, v := range rec.Tags {
+			tags[k] = v
+		}
+		for k, v := range promptTags {
+			tags[k] = v
+		}
+		rec.Tags = tags
+	}
 
 	// Payload logging: keep a copy of what the client receives. The request
 	// body is attached after guardrails, so redacted text is what is stored
@@ -278,6 +302,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, o op) {
 	}
 	rec.Calls = ex.attempts
 	rec.Latency = time.Since(start)
+	defer h.maybeShadow(r, o, route, rec, body)
 	if rec.CostSource == "" && rec.Provider != "" && rec.PromptTokens+rec.CompletionTokens > 0 {
 		if c, ok := h.Prices.Cost(rec.Provider, rec.UpstreamModel, rec.PromptTokens, rec.CompletionTokens, rec.CachedTokens); ok {
 			rec.CostUSD, rec.CostSource = c, "catalog"

@@ -38,6 +38,7 @@ import (
 	"github.com/drk1rd/roundhouse/internal/metrics"
 	"github.com/drk1rd/roundhouse/internal/orgs"
 	"github.com/drk1rd/roundhouse/internal/pricing"
+	"github.com/drk1rd/roundhouse/internal/prompts"
 	"github.com/drk1rd/roundhouse/internal/proxy"
 	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
@@ -245,6 +246,10 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 	}
 	s.api.Orgs = s.orgs
 	s.api.Semantic = &semcache.Index{DB: opts.DB, Log: log}
+	s.api.Prompts = &prompts.Store{DB: opts.DB}
+	if opts.Shared != nil {
+		s.api.Prompts.Changed = func() { opts.Shared.PublishKeysChanged(context.Background()) }
+	}
 	if opts.DB != nil {
 		discount := 0.5
 		if d := cfg.Batches.Discount; d != nil {
@@ -293,6 +298,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.audit.Start(ctx)
 	go s.orgs.Run(ctx, 30*time.Second)
 	go s.api.Semantic.Run(ctx, 15*time.Second)
+	go s.api.Prompts.Run(ctx, 30*time.Second)
 	if s.batches != nil {
 		go s.batches.Run(ctx, 2*time.Minute)
 	}
@@ -326,6 +332,7 @@ func (s *Server) Start(ctx context.Context) {
 				if err := s.reloadCatalog(ctx); err != nil {
 					s.log.Warn("reloading providers and models after a change notice failed", "err", err)
 				}
+				_ = s.api.Prompts.Load(ctx)
 				if err := s.orgs.Load(ctx); err != nil {
 					s.log.Warn("reloading teams and tiers after a change notice failed", "err", err)
 				}
@@ -416,6 +423,9 @@ func (s *Server) Handler() http.Handler {
 	if s.batches != nil {
 		s.batches.Register(mux, s.authed)
 	}
+	if s.db != nil {
+		(&admin.Feedback{DB: s.db}).RegisterClient(mux, s.authed)
+	}
 	if s.adminEnabled() {
 		s.registerAccess(mux)
 		mux.Handle("/admin/api/providers", s.admin(method(http.MethodGet, s.providersStatus)))
@@ -424,6 +434,15 @@ func (s *Server) Handler() http.Handler {
 		(&admin.Keys{Store: s.keys, DB: s.dbKeys, Budgets: s.budgets, Log: s.log}).Register(mux, s.admin)
 		(&admin.Groups{Store: s.orgs, Keys: s.keys, Budgets: s.budgets}).Register(mux, s.admin)
 		mux.Handle("GET /admin/api/forecast", s.admin(http.HandlerFunc(s.forecast)))
+		if s.db != nil {
+			(&admin.Feedback{DB: s.db}).Register(mux, s.admin)
+		}
+		(&admin.Prompts{Store: s.api.Prompts, Actor: func(r *http.Request) string {
+			if a := actorOf(r.Context()); a != nil {
+				return a.Name
+			}
+			return ""
+		}}).Register(mux, s.admin)
 		if s.db != nil {
 			(&admin.Handler{DB: s.db, Log: s.log, PayloadsEnabled: s.cfg.Payloads.Enabled}).Register(mux, s.admin)
 		} else {
