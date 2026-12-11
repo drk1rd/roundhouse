@@ -52,6 +52,7 @@ type Target struct {
 	mu        sync.Mutex
 	cfg       BreakerConfig
 	log       *slog.Logger
+	onChange  func(provider, model string, open bool, lastErr string)
 	state     CircuitState
 	b         [buckets]bucket
 	openUntil time.Time
@@ -154,6 +155,9 @@ func (t *Target) Record(now time.Time, o Outcome, probe bool, stream bool, laten
 			t.state, t.opens = Closed, 0
 			t.b = [buckets]bucket{}
 			t.log.Info("circuit closed", "provider", t.Provider, "model", t.Model)
+			if t.onChange != nil {
+				t.onChange(t.Provider, t.Model, false, "")
+			}
 		case Failure:
 			t.open(now)
 		default:
@@ -196,6 +200,9 @@ func (t *Target) open(now time.Time) {
 	t.openUntil = now.Add(d)
 	t.log.Warn("circuit opened", "provider", t.Provider, "model", t.Model,
 		"open_for", d.String(), "last_error", t.lastErr)
+	if t.onChange != nil && t.opens == 1 { // first opening, not each failed probe
+		t.onChange(t.Provider, t.Model, true, t.lastErr)
+	}
 }
 
 // IsOpen reports whether the breaker is open (or half-open) right now.
@@ -233,8 +240,11 @@ type TargetStatus struct {
 type Registry struct {
 	cfg BreakerConfig
 	log *slog.Logger
-	mu  sync.RWMutex
-	m   map[[2]string]*Target
+	// OnChange, if set before traffic starts, is called when a circuit opens
+	// or closes. It must not block.
+	OnChange func(provider, model string, open bool, lastErr string)
+	mu       sync.RWMutex
+	m        map[[2]string]*Target
 }
 
 // NewRegistry builds an empty registry.
@@ -254,7 +264,7 @@ func (r *Registry) Get(providerName, model string) *Target {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if t = r.m[k]; t == nil {
-		t = &Target{Provider: providerName, Model: model, cfg: r.cfg, log: r.log, state: Closed}
+		t = &Target{Provider: providerName, Model: model, cfg: r.cfg, log: r.log, state: Closed, onChange: r.OnChange}
 		r.m[k] = t
 	}
 	return t

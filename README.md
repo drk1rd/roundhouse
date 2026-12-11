@@ -183,6 +183,21 @@ Clients can send `X-Gateway-Cache: no-store` to skip the cache, or
 `refresh` to fetch a fresh answer and store it. Hits are recorded in usage
 history (`cache_hit`). Size is bounded by `cache.max_bytes` (default 256 MiB).
 
+## Alerts
+
+Roundhouse posts to Slack incoming webhooks, or as JSON to any URL, when:
+
+| Event | When |
+|---|---|
+| `key_parked` / `key_recovered` | A provider rejected a key (401/403/402) and traffic moved off it / it works again |
+| `circuit_open` / `circuit_closed` | A model kept failing and traffic is skipping it / it recovered |
+| `budget_threshold` | A virtual key crossed 80% or 100% of its daily or monthly budget (configurable) |
+| `error_spike` | A model's error rate, after all fallbacks, crossed a threshold |
+| `usage_spilling` / `usage_lost` | Postgres is unreachable and usage is going to disk / records could not be stored at all |
+
+Each alert is sent at most once per cooldown (default 30 minutes), and
+every alert is also logged. Webhook URLs are treated as secrets.
+
 ## Keys, limits and budgets
 
 Each application gets its own **virtual key** (`rh-live_...`). A key can be

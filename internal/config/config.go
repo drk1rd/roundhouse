@@ -31,6 +31,28 @@ type Config struct {
 	Usage       Usage               `yaml:"usage"`
 	Pricing     Pricing             `yaml:"pricing"`
 	Cache       Cache               `yaml:"cache"`
+	Alerts      Alerts              `yaml:"alerts"`
+}
+
+// Alerts sends notices about keys, circuits, budgets, errors and storage.
+type Alerts struct {
+	Webhooks []AlertWebhook `yaml:"webhooks"`
+	// Cooldown: each (kind, subject) alert is sent at most this often.
+	Cooldown Duration `yaml:"cooldown"`
+	// BudgetThresholds: shares of a key's budget that trigger an alert.
+	BudgetThresholds []float64 `yaml:"budget_thresholds"`
+	ErrorRate        struct {
+		Threshold   float64  `yaml:"threshold"`
+		Window      Duration `yaml:"window"`
+		MinRequests int      `yaml:"min_requests"`
+	} `yaml:"error_rate"`
+}
+
+// AlertWebhook is one destination.
+type AlertWebhook struct {
+	URL    secret.Secret `yaml:"url"`
+	Format string        `yaml:"format"` // slack | json (default)
+	Events []string      `yaml:"events"` // empty = all
 }
 
 // Cache bounds the response cache. Caching itself is turned on per model.
@@ -354,6 +376,18 @@ func (c *Config) applyDefaults() {
 		u.LogRequests = &t
 	}
 	setDur(&c.Pricing.SyncInterval, 6*time.Hour)
+	a := &c.Alerts
+	setDur(&a.Cooldown, 30*time.Minute)
+	if a.BudgetThresholds == nil {
+		a.BudgetThresholds = []float64{0.8, 1}
+	}
+	if a.ErrorRate.Threshold == 0 {
+		a.ErrorRate.Threshold = 0.25
+	}
+	setDur(&a.ErrorRate.Window, 5*time.Minute)
+	if a.ErrorRate.MinRequests == 0 {
+		a.ErrorRate.MinRequests = 20
+	}
 	if c.Cache.MaxBytes == 0 {
 		c.Cache.MaxBytes = 256 << 20
 	}
@@ -468,6 +502,33 @@ func (c *Config) Validate() error {
 				break
 			}
 		}
+	}
+	validKinds := map[string]bool{}
+	for _, k := range []string{"key_parked", "key_recovered", "circuit_open", "circuit_closed",
+		"budget_threshold", "error_spike", "usage_spilling", "usage_lost"} {
+		validKinds[k] = true
+	}
+	for i, h := range c.Alerts.Webhooks {
+		where := fmt.Sprintf("alerts.webhooks[%d]", i)
+		if u, err := url.Parse(h.URL.Reveal()); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			add("%s.url: must be an http(s) URL", where)
+		}
+		if h.Format != "" && h.Format != "slack" && h.Format != "json" {
+			add("%s.format: must be slack or json", where)
+		}
+		for _, e := range h.Events {
+			if !validKinds[e] {
+				add("%s.events: unknown event %q", where, e)
+			}
+		}
+	}
+	for _, t := range c.Alerts.BudgetThresholds {
+		if t <= 0 || t > 10 {
+			add("alerts.budget_thresholds: each must be a share like 0.8 or 1")
+		}
+	}
+	if r := c.Alerts.ErrorRate.Threshold; r < 0 || r > 1 {
+		add("alerts.error_rate.threshold: must be between 0 and 1")
 	}
 	checkToken("server.admin_token", c.Server.AdminToken)
 	checkToken("server.metrics_token", c.Server.MetricsToken)

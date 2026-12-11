@@ -57,6 +57,9 @@ type Pool struct {
 	rr       atomic.Uint64
 	now      func() time.Time
 	log      *slog.Logger
+	// OnChange, if set, is called when a key is parked (parked=true) or
+	// recovers from being parked. It must not block.
+	OnChange func(provider, key string, parked bool, msg string)
 }
 
 // NewPool builds a pool from key labels (index i is key i).
@@ -127,6 +130,9 @@ func (p *Pool) Success(i int) {
 	wasDead := k.dead.Swap(false)
 	if k.availableAt.Swap(0) != 0 || wasDead {
 		p.log.Info("provider key recovered", "provider", p.provider, "key", k.label)
+		if wasDead && p.OnChange != nil {
+			p.OnChange(p.provider, k.label, false, "")
+		}
 	}
 }
 
@@ -154,11 +160,14 @@ func (p *Pool) Failure(i int, class provider.Class, retryAfter time.Duration, ms
 			d = p.policy.Payment
 		}
 		k.park.Store(int64(d))
-		k.dead.Store(true)
+		wasParked := k.dead.Swap(true)
 		k.availableAt.Store(now.Add(d).UnixNano())
 		k.lastError.Store(msg)
 		p.log.Error("provider key rejected; parked until probe", "provider", p.provider, "key", k.label,
 			"class", string(class), "probe_in", d.String(), "error", msg)
+		if p.OnChange != nil && !wasParked { // a failed probe of a parked key isn't news
+			p.OnChange(p.provider, k.label, true, msg)
+		}
 	}
 }
 

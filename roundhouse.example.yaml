@@ -42,6 +42,19 @@ pricing:
   sync_interval: 6h              # refresh prices and context windows from OpenRouter
 
 # ---------------------------------------------------------------------------
+# Alerts: posted to webhooks (Slack incoming webhooks or any JSON endpoint).
+# Without webhooks, alerts are only logged. All optional; defaults shown.
+# ---------------------------------------------------------------------------
+alerts:
+  cooldown: 30m                  # each alert (kind + subject) at most this often
+  budget_thresholds: [0.8, 1]    # warn at 80%, alert at 100% of a key's budget
+  error_rate: { threshold: 0.25, window: 5m, min_requests: 20 }
+  # webhooks:
+  #   - url: "${SLACK_WEBHOOK_URL}"
+  #     format: slack            # slack | json
+  #     # events: [key_parked, circuit_open, budget_threshold, error_spike, usage_spilling, usage_lost]
+
+# ---------------------------------------------------------------------------
 # Reliability: how failures are handled. All optional; these are the defaults.
 # ---------------------------------------------------------------------------
 reliability:

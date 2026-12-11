@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/drk1rd/roundhouse/internal/admin"
+	"github.com/drk1rd/roundhouse/internal/alerts"
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/auth"
 	"github.com/drk1rd/roundhouse/internal/budget"
@@ -53,6 +54,8 @@ type Server struct {
 	db       *pgxpool.Pool
 	dbKeys   *auth.DBKeys
 	budgets  *budget.Tracker
+	alerts   *alerts.Notifier
+	writer   *usage.Writer
 	draining atomic.Bool
 }
 
@@ -134,7 +137,36 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 	if opts.DB != nil {
 		dbKeys = &auth.DBKeys{DB: opts.DB, Store: keyStore}
 	}
-	sinks := usage.Multi{m, budgets}
+	notifier := newNotifier(cfg, log)
+	for _, p := range pools {
+		p.OnChange = func(provider, key string, parked bool, msg string) {
+			if parked {
+				notifier.Notify(alerts.Event{Kind: alerts.KeyParked, Severity: alerts.Critical, Subject: provider + "/" + key,
+					Title:  fmt.Sprintf("Provider key %s/%s was rejected", provider, key),
+					Text:   "Traffic moved to other keys and targets. It is tried again later. Provider said: " + msg,
+					Fields: map[string]string{"provider": provider, "key": key}})
+			} else {
+				notifier.Notify(alerts.Event{Kind: alerts.KeyRecovered, Severity: alerts.Info, Subject: provider + "/" + key,
+					Title: fmt.Sprintf("Provider key %s/%s works again", provider, key), Text: "It is back in rotation."})
+			}
+		}
+	}
+	reg.OnChange = func(provider, model string, open bool, lastErr string) {
+		if open {
+			notifier.Notify(alerts.Event{Kind: alerts.CircuitOpen, Severity: alerts.Warning, Subject: provider + "/" + model,
+				Title:  fmt.Sprintf("%s · %s keeps failing; traffic is skipping it", provider, model),
+				Text:   "Requests fall back to other targets until a probe succeeds. Last error: " + lastErr,
+				Fields: map[string]string{"provider": provider, "model": model}})
+		} else {
+			notifier.Notify(alerts.Event{Kind: alerts.CircuitClosed, Severity: alerts.Info, Subject: provider + "/" + model,
+				Title: fmt.Sprintf("%s · %s recovered", provider, model), Text: "It receives traffic again."})
+		}
+	}
+	ar := cfg.Alerts.ErrorRate
+	sinks := usage.Multi{m, budgets, &alerts.Watcher{
+		N: notifier, Keys: keyStore.Get, Spent: budgets.Spent, Thresholds: cfg.Alerts.BudgetThresholds,
+		Errors: alerts.ErrorRate{Threshold: ar.Threshold, Window: ar.Window.D(), MinRequests: ar.MinRequests},
+	}}
 	if *cfg.Usage.LogRequests {
 		sinks = append(sinks, usage.LogSink{Log: log})
 	}
@@ -152,6 +184,8 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		keys:    keyStore,
 		dbKeys:  dbKeys,
 		budgets: budgets,
+		alerts:  notifier,
+		writer:  opts.Writer,
 		pools:   pools,
 		health:  reg,
 		prices:  prices,
@@ -175,6 +209,10 @@ func (s *Server) Start(ctx context.Context) {
 		}
 	}
 	go s.prices.Run(ctx, sources, s.cfg.Pricing.SyncInterval.D(), &http.Client{Timeout: 30 * time.Second})
+	go s.alerts.Run(ctx)
+	if s.writer != nil {
+		go s.alerts.WatchWriter(ctx, s.writer, 30*time.Second)
+	}
 
 	if s.dbKeys != nil {
 		go func() {
@@ -447,4 +485,18 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// newNotifier builds the alert notifier; without webhooks alerts are only
+// logged.
+func newNotifier(cfg *config.Config, log *slog.Logger) *alerts.Notifier {
+	var hooks []alerts.Webhook
+	for _, h := range cfg.Alerts.Webhooks {
+		w := alerts.Webhook{URL: h.URL, Format: h.Format, Kinds: map[alerts.Kind]bool{}}
+		for _, e := range h.Events {
+			w.Kinds[alerts.Kind(e)] = true
+		}
+		hooks = append(hooks, w)
+	}
+	return alerts.New(hooks, cfg.Alerts.Cooldown.D(), log)
 }
