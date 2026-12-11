@@ -4,6 +4,65 @@ All notable changes to Roundhouse. Versions follow
 [Semantic Versioning](https://semver.org); before 1.0, minor versions may
 change the configuration format or the admin API.
 
+## v0.2.0 (2026-12-11)
+
+### Reliability
+- Hedged requests: `hedge: { after: 2s | auto }` calls the next target when
+  the first is slow and keeps the first good answer; streams race to the
+  first event
+- `adaptive` strategy: targets ranked by latency and recent error rate,
+  shown on Provider health
+- Retry budget per model (`reliability.retry_budget`): an outage at most
+  doubles upstream traffic
+- `fail_over_on: [empty_reply, invalid_json]` moves unusable replies to the
+  next target
+
+### New surfaces
+- MCP gateway at `/mcp`: tools from every MCP server as `server__tool`,
+  allowed per application, credentials added by the gateway, every call
+  recorded; servers managed from the console
+- Images, speech, transcription, translation and rerank endpoints, routed
+  with failover; the Files and Batch APIs, pinned to the account that holds
+  each object, owned per application, with batch spend recorded at the batch
+  discount
+- Google Vertex AI provider (service accounts or default credentials), and
+  console presets for Cohere, Fireworks, Cerebras, Perplexity, Hugging Face,
+  vLLM, Ollama and LM Studio
+
+### Access and governance
+- Single sign-on (OpenID Connect) with viewer, operator and admin roles, and
+  an audit log of every change and sign-in, all free
+- Teams and customers above applications, with nested budgets and rate
+  limits, team and customer tags on every request, and named limit tiers
+- Secret references to Vault, AWS Secrets Manager, Google Secret Manager and
+  files, re-read on an interval so rotated keys go into service without a
+  restart
+
+### Cost and quality
+- Month-end spend forecasts against every budget, and `spend_spike` and
+  `budget_forecast` alerts
+- Semantic cache on plain Postgres
+- Pluggable guardrails: OpenAI moderation, Presidio PII, an LLM judge and
+  webhooks, on requests or replies, blocking or in the background; a
+  prompt-injection detector
+- Versioned prompt templates with canary releases, shadow traffic to a
+  candidate model, and per-request feedback, compared on the new
+  Experiments page
+
+### Deployment
+- Helm chart (`oci://ghcr.io/drk1rd/charts/roundhouse`) with an optional
+  Gateway API HTTPRoute, HPA, PodDisruptionBudget and ServiceMonitor
+- The benchmark can measure any OpenAI-compatible gateway; a manual
+  workflow runs it on a standard runner
+
+### Fixes
+- A data race in the alert watcher's clock
+
+### Upgrading
+Migrations 008 to 014 run at startup. No configuration changes are needed;
+every new feature is off until configured, except the retry budget, which
+defaults to as many extra calls as requests (set `ratio: 0` to turn it off).
+
 ## v0.1.0 (2026-12-11)
 
 First public release.

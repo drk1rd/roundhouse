@@ -40,7 +40,7 @@ with SBOM and provenance attestations. Release images are signed with
 cosign:
 
 ```bash
-cosign verify ghcr.io/drk1rd/roundhouse:v0.1.0 \
+cosign verify ghcr.io/drk1rd/roundhouse:v0.2.0 \
   --certificate-identity-regexp 'https://github.com/drk1rd/roundhouse/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -113,7 +113,7 @@ kubectl create secret generic roundhouse \
   --from-literal=ROUNDHOUSE_SECRET_KEY=$(openssl rand -hex 32) \
   --from-literal=DATABASE_URL=postgres://roundhouse:...@postgres:5432/roundhouse \
   --from-literal=REDIS_URL=redis://redis:6379/0
-helm install roundhouse oci://ghcr.io/drk1rd/charts/roundhouse --version 0.1.0 \
+helm install roundhouse oci://ghcr.io/drk1rd/charts/roundhouse --version 0.2.0 \
   --set existingSecret=roundhouse
 ```
 
