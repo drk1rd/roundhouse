@@ -104,6 +104,26 @@ export ANTHROPIC_BASE_URL=http://localhost:8080
 export ANTHROPIC_AUTH_TOKEN=rh-live_...
 ```
 
+## How it compares
+
+What is free in each open-source gateway, from their public docs and pricing
+pages in December 2026 (corrections welcome as issues). Roundhouse has no paid
+tier.
+
+| | Roundhouse | LiteLLM | Bifrost | Portkey | Kong AI |
+|---|---|---|---|---|---|
+| Failover across keys, models and providers | Free | Free | Free | Free | Paid |
+| Hedged requests and retry budgets | Free | Not found | Not found | Not found | Not found |
+| MCP gateway | Free | Free | Free | Free | Not found |
+| Guardrails | Free | Partly | Paid | Free | Partly |
+| Semantic cache | Free | Free | Free | Paid | Paid |
+| SSO, roles and audit log | Free | Paid | Paid | Not found | Paid |
+| Teams and customers with nested budgets | Free | Partly | Free | Not found | Not found |
+| Spend forecasts, prompt canaries, shadow traffic | Free | Not found | Not found | Partly | Not found |
+
+"Not found" means not in the public open-source docs. To compare overhead,
+run [the same benchmark](docs/benchmarks.md#comparing-gateways) against each.
+
 ## Install
 
 The current release is [v0.1.0](https://github.com/drk1rd/roundhouse/releases/tag/v0.1.0).

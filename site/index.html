@@ -3,20 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roundhouse</title>
-<meta name="claude:search" content="The website of Roundhouse, an open-source self-hosted LLM gateway written in Go. A drawn railway turntable that visitors can play with: closing a provider's track sends the next request down another one, with a live log of the attempts. Below are the failover rules, the three ways an application connects, what the gateway records, a gallery of console screenshots, measured overhead, install commands for the v0.1.0 release and links to the documentation.">
-<meta name="description" content="Roundhouse is an open-source, self-hosted LLM gateway written in Go. Your applications call one OpenAI- or Anthropic-compatible endpoint; Roundhouse holds the provider keys, fails over across keys, models and providers, and records what every application used and spent.">
+<title>Roundhouse: open-source, self-hosted LLM gateway written in Go</title>
+<meta name="claude:search" content="The website of Roundhouse, an open-source self-hosted LLM gateway written in Go, with a table comparing it with LiteLLM, Bifrost, Portkey and Kong, and a FAQ. A drawn railway turntable that visitors can play with: closing a provider's track sends the next request down another one, with a live log of the attempts. Below are the failover rules, the three ways an application connects, what the gateway records, a gallery of console screenshots, measured overhead, install commands for the v0.1.0 release and links to the documentation.">
+<meta name="description" content="Roundhouse is an open-source, self-hosted LLM gateway and AI gateway written in Go. One OpenAI- and Anthropic-compatible endpoint for every provider, with failover, hedged requests, per-application keys and budgets, an MCP gateway, guardrails, single sign-on and cost tracking. Free, Apache-2.0.">
 <link rel="canonical" href="https://roundhouse.drk1rd.com/">
-<meta property="og:title" content="Roundhouse, a self-hosted LLM gateway">
+<meta property="og:title" content="Roundhouse: the open-source LLM gateway with failover that holds">
+<meta property="og:site_name" content="Roundhouse">
+<meta name="theme-color" content="#0b0d0f">
 <meta property="og:description" content="One endpoint for every model provider your applications use, with failover, per-application keys and URLs, budgets, and usage and cost history. Open source, written in Go.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://roundhouse.drk1rd.com/">
 <meta property="og:image" content="https://roundhouse.drk1rd.com/assets/overview.jpg">
+<meta property="og:image:width" content="1800">
+<meta property="og:image:height" content="1125">
+<meta property="og:image:alt" content="The Roundhouse console: spend, requests, errors and fallbacks across every application and provider.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%230b0d0f' stroke-width='3'/%3E%3Crect x='4' y='14' width='24' height='4' fill='%23e8251a' transform='rotate(-24 16 16)'/%3E%3C/svg%3E">
+<meta name="twitter:title" content="Roundhouse: open-source, self-hosted LLM gateway">
+<meta name="twitter:description" content="Roundhouse is an open-source, self-hosted LLM gateway and AI gateway written in Go. One OpenAI- and Anthropic-compatible endpoint for every provider, with failover, hedged requests, per-application keys and budgets, an MCP gateway, guardrails, single sign-on and cost tracking. Free, Apache-2.0.">
+<meta name="twitter:image" content="https://roundhouse.drk1rd.com/assets/overview.jpg">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Roundhouse","alternateName":"Roundhouse LLM gateway","description":"Roundhouse is an open-source, self-hosted LLM gateway and AI gateway written in Go. One OpenAI- and Anthropic-compatible endpoint for every provider, with failover, hedged requests, per-application keys and budgets, an MCP gateway, guardrails, single sign-on and cost tracking. Free, Apache-2.0.","url":"https://roundhouse.drk1rd.com/","applicationCategory":"DeveloperApplication","applicationSubCategory":"LLM gateway","operatingSystem":"Linux, macOS, Windows, Docker, Kubernetes","softwareVersion":"0.1.0","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/drk1rd/roundhouse/releases","codeRepository":"https://github.com/drk1rd/roundhouse","programmingLanguage":"Go","image":"https://roundhouse.drk1rd.com/assets/overview.jpg","featureList":["OpenAI- and Anthropic-compatible endpoint for every provider","Failover across keys, models and providers","Hedged requests and retry budgets","Adaptive, latency and cost routing","Per-application keys, limits and budgets","Teams, customers and tiers","MCP gateway","Guardrails: moderation, PII, LLM judge, webhooks","Single sign-on with roles and an audit log","Semantic cache","Prompt templates and canaries","Shadow traffic and feedback","Spend forecasts and alerts","Helm chart"]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is Roundhouse?","acceptedAnswer":{"@type":"Answer","text":"Roundhouse is a self-hosted LLM gateway: your applications call one OpenAI- or Anthropic-compatible endpoint, and Roundhouse holds the provider keys, sends each request to a provider that is working, enforces each application's limits and budgets, and records what every application used and spent."}},{"@type":"Question","name":"Is Roundhouse free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Roundhouse is open source under the Apache-2.0 license, and every feature is in it: single sign-on, roles, the audit log, guardrails, the MCP gateway, teams and budgets. There is no paid tier."}},{"@type":"Question","name":"How is Roundhouse different from LiteLLM, Bifrost or Portkey?","acceptedAnswer":{"@type":"Answer","text":"Roundhouse is a single signed Go binary on Postgres. Its failover handles each kind of error differently (rate-limited keys rest, rejected keys are parked and probed, prompts too long for a model go to a larger one), it can hedge slow requests and cap retries with a budget, and features others sell separately, such as SSO, roles and the audit log, are free."}},{"@type":"Question","name":"Does Roundhouse work with Claude Code and the OpenAI SDKs?","acceptedAnswer":{"@type":"Answer","text":"Yes. Point the OpenAI SDKs at https://your-gateway/v1 with an application key, and Claude Code at the gateway with ANTHROPIC_BASE_URL. Any provider can answer either format."}},{"@type":"Question","name":"Which providers does Roundhouse support?","acceptedAnswer":{"@type":"Answer","text":"OpenAI, Anthropic, Azure OpenAI, Amazon Bedrock, Google Vertex AI and Gemini, OpenRouter, Mistral, Cohere, Groq, Together, Fireworks, DeepSeek, xAI, Cerebras, Perplexity, Hugging Face, and self-hosted vLLM, Ollama and LM Studio: anything with an OpenAI-compatible API."}},{"@type":"Question","name":"How much latency does Roundhouse add?","acceptedAnswer":{"@type":"Answer","text":"About 0.26 ms at the median for a normal request and 0.67 ms for a stream, measured with a reproducible benchmark that anyone can run against any gateway."}},{"@type":"Question","name":"Does Roundhouse need a database?","acceptedAnswer":{"@type":"Answer","text":"Postgres is needed for usage history, the console's runtime settings and most team features. Without it, Roundhouse still routes, fails over and enforces limits from its config file. Redis is optional, for sharing limits between several instances."}}]}</script>
 <script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 /* VOICE work: a precise engineering page for people who run infrastructure
@@ -158,8 +169,33 @@ pre .c{color:#8b959e}
 .toc span{color:var(--soft);font-size:15px}
 footer{display:flex;gap:28px;flex-wrap:wrap;justify-content:space-between;font-size:14px;color:var(--soft)}
 footer div{display:flex;gap:20px;flex-wrap:wrap}
-@media(max-width:1020px){nav{display:none}}
-@media(max-width:900px){.top,.split,.console,.stage,.ybar{grid-template-columns:minmax(0,1fr);gap:28px}.ybar{gap:16px}.spec,.ways{grid-template-columns:minmax(0,1fr);gap:28px}.ways{gap:14px}.toc{grid-template-columns:minmax(0,1fr)}}
+.spec{grid-template-columns:repeat(4,minmax(0,1fr));gap:32px}
+.intro{color:var(--soft);max-width:40em;margin-top:14px}
+.cmpwrap{margin-top:28px;overflow-x:auto;border-top:2px solid var(--ink)}
+.cmp{min-width:860px;font-size:14.5px}
+.cmp thead th{font:600 14px Inter,system-ui,sans-serif;color:var(--ink);padding:14px 10px 12px;border-bottom:1px solid var(--rule);vertical-align:bottom;white-space:nowrap}
+.cmp thead th.us{color:var(--red)}
+.cmp tbody th{font-weight:500;text-align:left;padding:11px 16px 11px 0;border-bottom:1px solid var(--rule);width:34%;vertical-align:top}
+.cmp tbody th,.cmp thead th:first-child{position:sticky;left:0;background:var(--bg);z-index:1}
+@media(max-width:720px){.cmp{min-width:760px}.cmp tbody th{width:150px;min-width:150px;font-size:13.5px;padding-right:10px;box-shadow:6px 0 8px -6px rgba(0,0,0,.18)}}
+.cmp td.c{padding:11px 10px;border-bottom:1px solid var(--rule);white-space:nowrap;vertical-align:top;font-weight:400}
+.cmp td.c:first-of-type{background:color-mix(in srgb,var(--green) 7%,transparent)}
+.c i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:0;background:var(--rule)}
+.c.f i{background:var(--green)}.c.p i{background:#d4a017}.c.h i{background:linear-gradient(90deg,var(--green) 50%,#d4a017 50%)}
+.c.n{color:var(--soft)}.c.n i{background:none;border:1.5px solid var(--rule)}
+.c.t{color:var(--soft);font-variant-numeric:tabular-nums}
+.note{margin-top:16px;font-size:13.5px;color:var(--soft);max-width:60em;line-height:1.7}
+.note .c{white-space:nowrap;color:var(--ink)}
+.faq{display:grid;grid-template-columns:minmax(0,.6fr) minmax(0,1.4fr);gap:56px;align-items:start}
+.faq details{border-top:1px solid var(--steel2);padding:14px 0}
+.faq details:last-child{border-bottom:1px solid var(--steel2)}
+.faq summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:16px}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";color:var(--soft);font-weight:400}
+.faq details[open] summary::after{content:"\2212"}
+.faq details p{margin-top:10px;color:var(--soft);max-width:44em}
+@media(max-width:1020px){nav{display:none}.spec{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.top,.split,.console,.stage,.ybar{grid-template-columns:minmax(0,1fr);gap:28px}.ybar{gap:16px}.spec,.ways{grid-template-columns:minmax(0,1fr);gap:28px}.ways{gap:14px}.toc{grid-template-columns:minmax(0,1fr)}.faq{grid-template-columns:minmax(0,1fr);gap:20px}}
 @media(max-width:720px){.fig{height:620px}header{gap:16px}}
 @media(max-width:600px){.bar{grid-template-columns:96px minmax(0,1fr) 68px;font-size:14px}.toc a{grid-template-columns:minmax(0,1fr) 20px;gap:2px 12px}.toc a span{grid-column:1}.toc a::after{grid-row:1/3;grid-column:2;align-self:center}table{font-size:14px}.ylog{font-size:11.5px}}
 @media(prefers-reduced-motion:reduce){.fig .bridge,.fig .rail{transition:none}}
@@ -169,7 +205,7 @@ footer div{display:flex;gap:20px;flex-wrap:wrap}
 <div class="hd" id="hd">
 <header>
   <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="3"/><rect x="4" y="14" width="24" height="4" fill="#e8251a" transform="rotate(-24 16 16)"/></svg>Roundhouse</a>
-  <nav><a href="#failover">Failover</a><a href="#connect">Connect</a><a href="#console">Console</a><a href="#run">Run it</a><a href="#docs">Docs</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
+  <nav><a href="#failover">Failover</a><a href="#features">Features</a><a href="#compare">Compare</a><a href="#console">Console</a><a href="#run">Run it</a><a href="#docs">Docs</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
   <span class="spacer"></span>
   <span class="tools"><a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.1.0">v0.1.0</a>
   <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button></span>
@@ -253,21 +289,28 @@ X-Gateway-Attempts: 3
         <p>For tools that cannot send a header. Only a hash is stored; regenerate it to revoke.</p>
       </div>
     </div>
-    <div class="spec">
+    <div class="spec" id="features">
       <div><h3>Routing</h3><dl>
-        <dt>Any provider, either format</dt><dd>OpenAI-compatible APIs, Anthropic, Azure OpenAI and Bedrock, serving OpenAI chat, embeddings, Responses and Anthropic Messages.</dd>
-        <dt>Strategies</dt><dd>In order, weighted, lowest latency or lowest cost, per model name. Wildcards pass any model id through.</dd>
-        <dt>Changes without restarts</dt><dd>Add providers, keys and model names in the console. Keys are stored encrypted.</dd>
+        <dt>Every provider, every endpoint</dt><dd>OpenAI-compatible APIs, Anthropic, Azure OpenAI, Bedrock and Vertex AI, for chat, embeddings, Responses, images, audio, rerank, files and batches, and Anthropic Messages.</dd>
+        <dt>Strategies and hedging</dt><dd>In order, weighted, lowest latency, lowest cost or adaptive. A slow provider gets a hedge; a retry budget keeps an outage from multiplying traffic.</dd>
+        <dt>Semantic cache</dt><dd>Answers reused for prompts that mean the same thing, on plain Postgres.</dd>
+        <dt>MCP gateway</dt><dd>One MCP endpoint for every tool server, with credentials kept by the gateway and tools allowed per application.</dd>
       </dl></div>
       <div><h3>Access</h3><dl>
         <dt>Counted the same whichever way</dt><dd>Every request is charged to its application, with its tags, wherever it came in.</dd>
-        <dt>Limits and budgets</dt><dd>Allowed models, requests and tokens per minute, daily and monthly spend, hard or soft.</dd>
-        <dt>Guardrails</dt><dd>Block or redact emails, card numbers, cloud keys and your own patterns before a request leaves.</dd>
+        <dt>Teams, customers and tiers</dt><dd>Budgets and rate limits at every level, and named limit tiers for applications.</dd>
+        <dt>Single sign-on and an audit log</dt><dd>OpenID Connect with viewer, operator and admin roles, and a record of every change. Free.</dd>
+        <dt>Secrets where they live</dt><dd>Vault, AWS and Google Secret Manager, followed through rotation without a restart.</dd>
+      </dl></div>
+      <div><h3>Safety</h3><dl>
+        <dt>Guardrails, pluggable</dt><dd>Patterns and prompt-injection detection, OpenAI moderation, Presidio PII, an LLM judge or your own webhook.</dd>
+        <dt>On requests or replies</dt><dd>Block, redact, or check in the background and alert; fail open or closed when a checker is down.</dd>
+        <dt>Bad replies fail over</dt><dd>An empty answer, or not the JSON that was asked for, moves on to the next provider.</dd>
       </dl></div>
       <div><h3>Record</h3><dl>
-        <dt>Every request in Postgres</dt><dd>Application, tags, model, every attempt and why it failed, tokens, cost, latency, time to first token.</dd>
-        <dt>Prompts and responses, if you want</dt><dd>Stored per model and application, with a size cap and retention, readable by admins.</dd>
-        <dt>Metrics and alerts</dt><dd>Prometheus, OpenTelemetry traces, Slack and webhook alerts, and an export to ClickHouse.</dd>
+        <dt>Every request in Postgres</dt><dd>Application, tags, model, every attempt and why it failed, tokens, cost, latency, time to first token, and the prompt and answer if you want.</dd>
+        <dt>Forecasts and alerts</dt><dd>Month-end spend against each budget, spend spikes, Slack and webhook alerts, Prometheus and OpenTelemetry.</dd>
+        <dt>Prompts and experiments</dt><dd>Versioned prompts with canaries, shadow traffic to a candidate model, and feedback to compare them.</dd>
       </dl></div>
     </div>
   </div>
@@ -308,6 +351,43 @@ X-Gateway-Attempts: 3
       <div class="bar"><span>p99 direct</span><span class="track"><i style="width:66.1%"></i></span><span class="v">893 µs</span></div>
       <div class="bar"><span>p99 gateway</span><span class="track"><i class="r" style="width:100%"></i></span><span class="v">1.35 ms</span></div>
     </div>
+  </div>
+</section>
+
+<section class="band" id="compare">
+  <div class="in">
+    <h2>How it compares.</h2>
+    <p class="intro">The open-source LLM gateways, side by side: what is in the free version, what is sold separately, and what we could not find. Roundhouse has no paid tier.</p>
+    <div class="cmpwrap" tabindex="0" role="region" aria-label="Comparison table, scrolls sideways">
+      <table class="cmp">
+        <thead><tr><th scope="col"></th><th scope="col" class="us">Roundhouse</th><th scope="col">LiteLLM</th><th scope="col">Bifrost</th><th scope="col">Portkey</th><th scope="col">Kong AI</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Written in</th><td class="c t">Go, one binary</td><td class="c t">Python</td><td class="c t">Go</td><td class="c t">TypeScript</td><td class="c t">Lua on OpenResty</td></tr>
+          <tr><th scope="row">Failover across keys, models and providers</th><td class="c f"><i></i>Free</td><td class="c f"><i></i>Free</td><td class="c f"><i></i>Free</td><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td></tr>
+          <tr><th scope="row">Error-by-error handling: rested and parked keys, larger-context fallback</th><td class="c f"><i></i>Free</td><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td></tr>
+          <tr><th scope="row">Hedged requests and retry budgets</th><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td></tr>
+          <tr><th scope="row">Routing by latency, cost or error rate</th><td class="c f"><i></i>Free</td><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td><td class="c n"><i></i>Not found</td><td class="c p"><i></i>Paid tier</td></tr>
+          <tr><th scope="row">MCP gateway</th><td class="c f"><i></i>Free</td><td class="c f"><i></i>Free</td><td class="c f"><i></i>Free</td><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td></tr>
+          <tr><th scope="row">Guardrails</th><td class="c f"><i></i>Free</td><td class="c h"><i></i>Partly free</td><td class="c p"><i></i>Paid tier</td><td class="c f"><i></i>Free</td><td class="c h"><i></i>Partly free</td></tr>
+          <tr><th scope="row">Semantic cache</th><td class="c f"><i></i>Free</td><td class="c f"><i></i>Free</td><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td><td class="c p"><i></i>Paid tier</td></tr>
+          <tr><th scope="row">Single sign-on and roles for the console</th><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td><td class="c p"><i></i>Paid tier</td><td class="c n"><i></i>Not found</td><td class="c p"><i></i>Paid tier</td></tr>
+          <tr><th scope="row">Audit log</th><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td><td class="c p"><i></i>Paid tier</td><td class="c n"><i></i>Not found</td><td class="c p"><i></i>Paid tier</td></tr>
+          <tr><th scope="row">Teams and customers with nested budgets</th><td class="c f"><i></i>Free</td><td class="c h"><i></i>Partly free</td><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td></tr>
+          <tr><th scope="row">Spend forecasts and spike alerts</th><td class="c f"><i></i>Free</td><td class="c p"><i></i>Paid tier</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td></tr>
+          <tr><th scope="row">Prompt templates with canary releases</th><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td><td class="c p"><i></i>Paid tier</td><td class="c h"><i></i>Partly free</td></tr>
+          <tr><th scope="row">Shadow traffic and outcome feedback</th><td class="c f"><i></i>Free</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td><td class="c n"><i></i>Not found</td></tr>
+          <tr><th scope="row">Published overhead, from its own test</th><td class="c t">0.26 ms p50</td><td class="c t">under 1 ms (goal)</td><td class="c t">11 µs at 5k RPS</td><td class="c t">under 1 ms</td><td class="c t">not published</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note"><span class="c f"><i></i>Free</span> in the open-source version. <span class="c p"><i></i>Paid tier</span>: an enterprise or hosted plan. <span class="c h"><i></i>Partly free</span>: some of it is paid. <span class="c n"><i></i>Not found</span> in the public documentation, which does not mean it cannot be done. Compiled from each project's documentation and pricing pages in December 2026; overhead figures are each project's own and were measured differently, so <a href="https://github.com/drk1rd/roundhouse/blob/main/docs/benchmarks.md#comparing-gateways">measure them yourself</a> with the same harness. Something out of date? <a href="https://github.com/drk1rd/roundhouse/issues/new?title=Comparison%20table%20correction">Tell us</a>.</p>
+  </div>
+</section>
+
+<section class="band steel" id="faq">
+  <div class="in faq">
+    <h2>Questions.</h2>
+    <div><details><summary>What is Roundhouse?</summary><p>Roundhouse is a self-hosted LLM gateway: your applications call one OpenAI- or Anthropic-compatible endpoint, and Roundhouse holds the provider keys, sends each request to a provider that is working, enforces each application's limits and budgets, and records what every application used and spent.</p></details><details><summary>Is Roundhouse free?</summary><p>Yes. Roundhouse is open source under the Apache-2.0 license, and every feature is in it: single sign-on, roles, the audit log, guardrails, the MCP gateway, teams and budgets. There is no paid tier.</p></details><details><summary>How is Roundhouse different from LiteLLM, Bifrost or Portkey?</summary><p>Roundhouse is a single signed Go binary on Postgres. Its failover handles each kind of error differently (rate-limited keys rest, rejected keys are parked and probed, prompts too long for a model go to a larger one), it can hedge slow requests and cap retries with a budget, and features others sell separately, such as SSO, roles and the audit log, are free.</p></details><details><summary>Does Roundhouse work with Claude Code and the OpenAI SDKs?</summary><p>Yes. Point the OpenAI SDKs at https://your-gateway/v1 with an application key, and Claude Code at the gateway with ANTHROPIC_BASE_URL. Any provider can answer either format.</p></details><details><summary>Which providers does Roundhouse support?</summary><p>OpenAI, Anthropic, Azure OpenAI, Amazon Bedrock, Google Vertex AI and Gemini, OpenRouter, Mistral, Cohere, Groq, Together, Fireworks, DeepSeek, xAI, Cerebras, Perplexity, Hugging Face, and self-hosted vLLM, Ollama and LM Studio: anything with an OpenAI-compatible API.</p></details><details><summary>How much latency does Roundhouse add?</summary><p>About 0.26 ms at the median for a normal request and 0.67 ms for a stream, measured with a reproducible benchmark that anyone can run against any gateway.</p></details><details><summary>Does Roundhouse need a database?</summary><p>Postgres is needed for usage history, the console's runtime settings and most team features. Without it, Roundhouse still routes, fails over and enforces limits from its config file. Redis is optional, for sharing limits between several instances.</p></details></div>
   </div>
 </section>
 
