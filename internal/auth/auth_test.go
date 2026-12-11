@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -42,7 +44,7 @@ func TestAuthenticate(t *testing.T) {
 	s := NewStore([]config.VirtualKey{
 		{Name: "a", KeySHA256: hash, Models: []string{"smart"}},
 		{Name: "old", KeySHA256: expHash, ExpiresAt: &past},
-	})
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	req := func(h, v string) *http.Request {
 		r, _ := http.NewRequest("GET", "/", nil)
 		if h != "" {

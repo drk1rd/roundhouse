@@ -196,6 +196,12 @@ type VirtualKey struct {
 	Tags      map[string]string `yaml:"tags"`
 	ExpiresAt *time.Time        `yaml:"expires_at"`
 	Disabled  bool              `yaml:"disabled"`
+
+	RPM              int     `yaml:"rpm"` // requests per minute; 0 = unlimited
+	TPM              int     `yaml:"tpm"` // tokens per minute; 0 = unlimited
+	DailyBudgetUSD   float64 `yaml:"daily_budget_usd"`
+	MonthlyBudgetUSD float64 `yaml:"monthly_budget_usd"`
+	BudgetMode       string  `yaml:"budget_mode"` // hard (default) | soft
 }
 
 // Duration is a time.Duration written as "30s" in YAML.
@@ -504,8 +510,12 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	if len(c.VirtualKeys) == 0 {
-		add("virtual_keys: at least one virtual key is required (create one with `roundhouse keygen`)")
+	if len(c.VirtualKeys) == 0 && c.Database.URL.Empty() {
+		add("virtual_keys: at least one virtual key is required (create one with `roundhouse keygen`), " +
+			"or set database.url and admin_token to manage keys through the admin API")
+	}
+	if len(c.VirtualKeys) == 0 && !c.Database.URL.Empty() && c.Server.AdminToken.Empty() {
+		add("server.admin_token: needed to create keys through the admin API when virtual_keys is empty")
 	}
 	names, hashes := map[string]bool{}, map[string]bool{}
 	for i, vk := range c.VirtualKeys {
@@ -524,6 +534,12 @@ func (c *Config) Validate() error {
 		}
 		hashes[h] = true
 		c.VirtualKeys[i].KeySHA256 = h
+		if vk.RPM < 0 || vk.TPM < 0 || vk.DailyBudgetUSD < 0 || vk.MonthlyBudgetUSD < 0 {
+			add("%s: rpm, tpm and budgets must not be negative", where)
+		}
+		if vk.BudgetMode != "" && vk.BudgetMode != "hard" && vk.BudgetMode != "soft" {
+			add("%s.budget_mode: must be hard or soft", where)
+		}
 	}
 
 	return errors.Join(errs...)

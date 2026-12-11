@@ -21,12 +21,14 @@ import (
 	"github.com/drk1rd/roundhouse/internal/api/openai"
 	"github.com/drk1rd/roundhouse/internal/apierr"
 	"github.com/drk1rd/roundhouse/internal/auth"
+	"github.com/drk1rd/roundhouse/internal/budget"
 	"github.com/drk1rd/roundhouse/internal/config"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/keys"
 	"github.com/drk1rd/roundhouse/internal/metrics"
 	"github.com/drk1rd/roundhouse/internal/pricing"
 	"github.com/drk1rd/roundhouse/internal/provider/openaicompat"
+	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
 	"github.com/drk1rd/roundhouse/internal/store"
@@ -45,6 +47,8 @@ type Server struct {
 	prices   *pricing.Catalog
 	metrics  *metrics.Metrics
 	db       *pgxpool.Pool
+	dbKeys   *auth.DBKeys
+	budgets  *budget.Tracker
 	draining atomic.Bool
 }
 
@@ -97,7 +101,13 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 
 	m := metrics.New()
 	m.WatchState(pools, reg)
-	sinks := usage.Multi{m}
+	keyStore := auth.NewStore(cfg.VirtualKeys, log)
+	budgets := budget.New(opts.DB, log)
+	var dbKeys *auth.DBKeys
+	if opts.DB != nil {
+		dbKeys = &auth.DBKeys{DB: opts.DB, Store: keyStore}
+	}
+	sinks := usage.Multi{m, budgets}
 	if *cfg.Usage.LogRequests {
 		sinks = append(sinks, usage.LogSink{Log: log})
 	}
@@ -112,7 +122,9 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 	return &Server{
 		cfg:     cfg,
 		log:     log,
-		keys:    auth.NewStore(cfg.VirtualKeys),
+		keys:    keyStore,
+		dbKeys:  dbKeys,
+		budgets: budgets,
 		pools:   pools,
 		health:  reg,
 		prices:  prices,
@@ -120,6 +132,7 @@ func New(cfg *config.Config, log *slog.Logger, opts Options) (*Server, error) {
 		db:      opts.DB,
 		api: &openai.Handler{
 			Router: rt, Health: reg, Prices: prices, Sink: sinks, Log: log,
+			Limits: ratelimit.NewMemory(), Budgets: budgets,
 			MaxBodyBytes: cfg.Server.MaxBodyBytes, RetryBackoff: rel.RetryBackoff.D(),
 		},
 	}, nil
@@ -135,6 +148,27 @@ func (s *Server) Start(ctx context.Context) {
 		}
 	}
 	go s.prices.Run(ctx, sources, s.cfg.Pricing.SyncInterval.D(), &http.Client{Timeout: 30 * time.Second})
+
+	if s.dbKeys != nil {
+		go func() {
+			// Retry quickly until the first load works (the schema may still
+			// be migrating), then reload every 30s to pick up other nodes.
+			for ctx.Err() == nil {
+				if err := s.dbKeys.Load(ctx); err == nil {
+					s.log.Info("virtual keys loaded from the database", "keys", len(s.keys.List()))
+					break
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(2 * time.Second):
+				}
+			}
+			// The schema exists now, so budgets can be seeded from history.
+			go s.budgets.Run(ctx, time.Minute)
+			s.dbKeys.Run(ctx, 30*time.Second)
+		}()
+	}
 
 	if s.db != nil {
 		go func() {
@@ -166,6 +200,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/v1/models", s.authed(method(http.MethodGet, s.api.Models)))
 	if !s.cfg.Server.AdminToken.Empty() {
 		mux.Handle("/admin/api/providers", s.admin(method(http.MethodGet, s.providersStatus)))
+		(&admin.Keys{Store: s.keys, DB: s.dbKeys, Budgets: s.budgets, Log: s.log}).Register(mux, s.admin)
 		if s.db != nil {
 			(&admin.Handler{DB: s.db, Log: s.log}).Register(mux, s.admin)
 		} else {

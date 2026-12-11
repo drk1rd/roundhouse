@@ -153,14 +153,30 @@ models:
 
 # ---------------------------------------------------------------------------
 # Virtual keys: one per application, so usage and cost are tracked per app.
-# Create one with:  roundhouse keygen -name billing-service
-# Only the SHA-256 is stored here; the key itself is shown once.
+#
+# Two ways to manage them (both can be used together):
+#  - Here in the config: create one with `roundhouse keygen -name my-app`;
+#    only the SHA-256 is stored.
+#  - Through the admin API, stored in the database (needs database.url and
+#    server.admin_token): POST /admin/api/keys. These can be changed,
+#    rotated and revoked without a restart. With that, this list may be empty.
+#
+# Limits (all optional, 0 = unlimited):
+#   rpm / tpm                   requests / tokens per minute
+#   daily_budget_usd            spend per UTC day
+#   monthly_budget_usd          spend per UTC month
+#   budget_mode: hard | soft    hard refuses once spent (429 insufficient_quota);
+#                               soft allows but adds X-Gateway-Budget-Warning
 # ---------------------------------------------------------------------------
 virtual_keys:
   - name: billing-service
     key_sha256: "${BILLING_SERVICE_KEY_SHA256}"
     models: [ "smart", "fast" ]          # optional allow-list (globs); omit for all
     tags: { team: payments }             # attached to every request's usage
+    rpm: 600
+    tpm: 2000000
+    daily_budget_usd: 50
+    monthly_budget_usd: 1000
 
   - name: research-notebook
     key_sha256: "${RESEARCH_KEY_SHA256}"

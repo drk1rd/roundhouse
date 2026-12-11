@@ -18,9 +18,12 @@ import (
 	"github.com/tidwall/sjson"
 
 	"github.com/drk1rd/roundhouse/internal/apierr"
+	"github.com/drk1rd/roundhouse/internal/auth"
+	"github.com/drk1rd/roundhouse/internal/budget"
 	"github.com/drk1rd/roundhouse/internal/health"
 	"github.com/drk1rd/roundhouse/internal/pricing"
 	"github.com/drk1rd/roundhouse/internal/provider"
+	"github.com/drk1rd/roundhouse/internal/ratelimit"
 	"github.com/drk1rd/roundhouse/internal/reqctx"
 	"github.com/drk1rd/roundhouse/internal/router"
 	"github.com/drk1rd/roundhouse/internal/sse"
@@ -44,6 +47,8 @@ type Handler struct {
 	Health       *health.Registry
 	Prices       *pricing.Catalog
 	Sink         usage.Sink
+	Limits       ratelimit.Limiter
+	Budgets      *budget.Tracker
 	Log          *slog.Logger
 	MaxBodyBytes int64
 	RetryBackoff time.Duration
@@ -91,7 +96,39 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		h: h, w: w, r: r, route: route, body: body, rec: rec, start: start,
 		wantUsage: gjson.GetBytes(body, "stream_options.include_usage").Bool(),
 	}
+
+	// Budget first, so a refused request doesn't use up rate limit.
+	lim := info.Key.Limits
+	if v := h.Budgets.Check(info.Key); !v.OK {
+		e := apierr.New(http.StatusTooManyRequests, apierr.TypeInsufficientQuota, "budget_exceeded", v.Message)
+		e.RetryAfter = ceilSeconds(v.RetryAfter)
+		h.refuse(w, rec, e, "budget_exceeded")
+		return
+	} else if v.Warning != "" {
+		w.Header().Set("X-Gateway-Budget-Warning", "This API key's "+v.Warning)
+	}
+	est := 0
+	if lim.TPM > 0 {
+		est = estimateTokens(body)
+	}
+	d := h.Limits.Admit(info.Key.Name, lim.RPM, lim.TPM, est)
+	setRateHeaders(w.Header(), lim, d)
+	if !d.OK {
+		what := fmt.Sprintf("%d requests per minute", lim.RPM)
+		if d.Reason == "tpm" {
+			what = fmt.Sprintf("%d tokens per minute", lim.TPM)
+		}
+		e := apierr.New(http.StatusTooManyRequests, apierr.TypeRateLimit, "rate_limit_exceeded",
+			"Rate limit reached for this API key: "+what+". Try again later.")
+		e.RetryAfter = ceilSeconds(d.RetryAfter)
+		h.refuse(w, rec, e, "rate_limited_"+d.Reason)
+		return
+	}
+
 	ex.run()
+	if lim.TPM > 0 {
+		h.Limits.Settle(info.Key.Name, lim.TPM, int(rec.PromptTokens+rec.CompletionTokens)-est)
+	}
 	rec.Calls = ex.attempts
 	rec.Latency = time.Since(start)
 	if rec.CostSource == "" && rec.Provider != "" && rec.PromptTokens+rec.CompletionTokens > 0 {
@@ -101,6 +138,30 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Sink.Record(rec)
 }
+
+// refuse answers with e before any upstream call, and records the refusal
+// so operators can see which applications hit their limits.
+func (h *Handler) refuse(w http.ResponseWriter, rec *usage.Record, e *apierr.Error, class string) {
+	apierr.Write(w, e)
+	rec.Status, rec.HTTPStatus = usage.StatusError, e.Status
+	rec.ErrorClass, rec.ErrorMessage = class, e.Message
+	rec.Latency = time.Since(rec.CreatedAt)
+	h.Sink.Record(rec)
+}
+
+// setRateHeaders sets OpenAI-style x-ratelimit-* headers for limits in use.
+func setRateHeaders(h http.Header, l auth.Limits, d ratelimit.Decision) {
+	if l.RPM > 0 {
+		h.Set("X-Ratelimit-Limit-Requests", strconv.Itoa(l.RPM))
+		h.Set("X-Ratelimit-Remaining-Requests", strconv.Itoa(max(d.RemainingRequests, 0)))
+	}
+	if l.TPM > 0 {
+		h.Set("X-Ratelimit-Limit-Tokens", strconv.Itoa(l.TPM))
+		h.Set("X-Ratelimit-Remaining-Tokens", strconv.Itoa(max(d.RemainingTokens, 0)))
+	}
+}
+
+func ceilSeconds(d time.Duration) int { return int(math.Ceil(d.Seconds())) }
 
 // exec is the state of one request's attempt loop.
 type exec struct {

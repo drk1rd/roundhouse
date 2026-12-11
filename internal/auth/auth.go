@@ -1,5 +1,9 @@
 // Package auth checks virtual keys. Clients send "Authorization: Bearer
 // rh-live_..."; only the SHA-256 of each key is ever stored.
+//
+// Keys come from the config file and, when a database is configured, from
+// the virtual_keys table. Both live in one in-memory snapshot that is
+// swapped atomically, so authenticating never touches the database.
 package auth
 
 import (
@@ -8,8 +12,11 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/drk1rd/roundhouse/internal/config"
@@ -18,22 +25,58 @@ import (
 // Prefix starts every virtual key, so leaked keys are easy to scan for.
 const Prefix = "rh-live_"
 
-// Key is an authenticated virtual key.
+// Budget modes.
+const (
+	BudgetHard = "hard" // reject requests once the budget is spent
+	BudgetSoft = "soft" // allow them, but warn
+)
+
+// Sources of keys.
+const (
+	SourceConfig = "config"
+	SourceDB     = "db"
+)
+
+// Limits are a key's rate limits and budgets. Zero means unlimited.
+type Limits struct {
+	RPM              int     `json:"rpm"`
+	TPM              int     `json:"tpm"`
+	DailyBudgetUSD   float64 `json:"daily_budget_usd,omitempty"`
+	MonthlyBudgetUSD float64 `json:"monthly_budget_usd,omitempty"`
+	BudgetMode       string  `json:"budget_mode"`
+}
+
+// Key is a virtual key. Treat it as read-only: the store replaces keys
+// rather than changing them.
 type Key struct {
-	Name      string
-	Tags      map[string]string
-	models    []string
-	hash      [32]byte
-	expiresAt *time.Time
-	disabled  bool
+	ID        string            `json:"id,omitempty"`
+	Name      string            `json:"name"`
+	Source    string            `json:"source"`
+	Prefix    string            `json:"prefix,omitempty"` // first characters, for recognising a key
+	Models    []string          `json:"models"`
+	Tags      map[string]string `json:"tags"`
+	Limits    Limits            `json:"limits"`
+	ExpiresAt *time.Time        `json:"expires_at,omitempty"`
+	Disabled  bool              `json:"disabled"`
+	CreatedAt time.Time         `json:"created_at,omitzero"`
+	UpdatedAt time.Time         `json:"updated_at,omitzero"`
+
+	creds []credential
+}
+
+// credential is one accepted secret. until is set for a rotated-out secret
+// that is still accepted during a grace period.
+type credential struct {
+	hash  [32]byte
+	until *time.Time
 }
 
 // AllowsModel reports whether the key may call model. No globs means any.
 func (k *Key) AllowsModel(model string) bool {
-	if len(k.models) == 0 {
+	if len(k.Models) == 0 {
 		return true
 	}
-	for _, g := range k.models {
+	for _, g := range k.Models {
 		if Match(g, model) {
 			return true
 		}
@@ -41,25 +84,97 @@ func (k *Key) AllowsModel(model string) bool {
 	return false
 }
 
-// Store holds the configured keys, indexed by hash.
-type Store struct {
-	byHash map[[32]byte]*Key
-	now    func() time.Time
+type entry struct {
+	key  *Key
+	cred credential
 }
 
-// NewStore builds a Store from validated config.
-func NewStore(vks []config.VirtualKey) *Store {
-	s := &Store{byHash: map[[32]byte]*Key{}, now: time.Now}
+type snapshot struct {
+	byHash map[[32]byte]entry
+	byName map[string]*Key
+}
+
+// Store holds every key, indexed by hash.
+type Store struct {
+	config []*Key
+	snap   atomic.Pointer[snapshot]
+	now    func() time.Time
+	log    *slog.Logger
+}
+
+// NewStore builds a Store holding the config file's keys.
+func NewStore(vks []config.VirtualKey, log *slog.Logger) *Store {
+	s := &Store{now: time.Now, log: log}
 	for _, vk := range vks {
 		var h [32]byte
 		b, _ := hex.DecodeString(vk.KeySHA256) // validated by config
 		copy(h[:], b)
-		s.byHash[h] = &Key{
-			Name: vk.Name, Tags: vk.Tags, models: vk.Models, hash: h,
-			expiresAt: vk.ExpiresAt, disabled: vk.Disabled,
+		mode := vk.BudgetMode
+		if mode == "" {
+			mode = BudgetHard
+		}
+		s.config = append(s.config, &Key{
+			Name: vk.Name, Source: SourceConfig, Tags: vk.Tags, Models: vk.Models,
+			Limits: Limits{
+				RPM: vk.RPM, TPM: vk.TPM, DailyBudgetUSD: vk.DailyBudgetUSD,
+				MonthlyBudgetUSD: vk.MonthlyBudgetUSD, BudgetMode: mode,
+			},
+			ExpiresAt: vk.ExpiresAt, Disabled: vk.Disabled,
+			creds: []credential{{hash: h}},
+		})
+	}
+	s.SetDBKeys(nil)
+	return s
+}
+
+// SetDBKeys replaces the database keys. A database key whose name clashes
+// with a config key is ignored: the config file wins.
+func (s *Store) SetDBKeys(db []*Key) {
+	snap := &snapshot{byHash: map[[32]byte]entry{}, byName: map[string]*Key{}}
+	add := func(k *Key) {
+		if _, dup := snap.byName[k.Name]; dup {
+			s.log.Warn("virtual key name is also in the config file; the config key wins", "name", k.Name)
+			return
+		}
+		snap.byName[k.Name] = k
+		for _, c := range k.creds {
+			snap.byHash[c.hash] = entry{key: k, cred: c}
 		}
 	}
-	return s
+	for _, k := range s.config {
+		add(k)
+	}
+	for _, k := range db {
+		add(k)
+	}
+	s.snap.Store(snap)
+}
+
+// Get returns a key by name.
+func (s *Store) Get(name string) (*Key, bool) {
+	k, ok := s.snap.Load().byName[name]
+	return k, ok
+}
+
+// List returns every key, sorted by name.
+func (s *Store) List() []*Key {
+	m := s.snap.Load().byName
+	out := make([]*Key, 0, len(m))
+	for _, k := range m {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// IsConfigKey reports whether name belongs to a config-file key.
+func (s *Store) IsConfigKey(name string) bool {
+	for _, k := range s.config {
+		if k.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Reasons Authenticate can fail. They are kept vague on purpose.
@@ -76,13 +191,16 @@ func (s *Store) Authenticate(r *http.Request) (*Key, string) {
 		return nil, ErrMissing
 	}
 	h := sha256.Sum256([]byte(raw))
-	k, ok := s.byHash[h]
+	e, ok := s.snap.Load().byHash[h]
 	// The map lookup is keyed by a hash the caller can't steer, and the
 	// compare below is constant-time, so there is no useful timing signal.
-	if !ok || subtle.ConstantTimeCompare(h[:], k.hash[:]) != 1 {
+	if !ok || subtle.ConstantTimeCompare(h[:], e.cred.hash[:]) != 1 {
 		return nil, ErrInvalid
 	}
-	if k.disabled || (k.expiresAt != nil && s.now().After(*k.expiresAt)) {
+	now := s.now()
+	k := e.key
+	if k.Disabled || (k.ExpiresAt != nil && now.After(*k.ExpiresAt)) ||
+		(e.cred.until != nil && now.After(*e.cred.until)) {
 		return nil, ErrInvalid
 	}
 	return k, ""
@@ -108,6 +226,15 @@ func Generate() (key, hash string, err error) {
 	key = Prefix + base64.RawURLEncoding.EncodeToString(b[:])
 	sum := sha256.Sum256([]byte(key))
 	return key, hex.EncodeToString(sum[:]), nil
+}
+
+// DisplayPrefix is the part of a key shown in listings.
+func DisplayPrefix(key string) string {
+	const n = len(Prefix) + 6
+	if len(key) <= n {
+		return key
+	}
+	return key[:n] + "…"
 }
 
 // Match is a glob where '*' matches any run of characters, including '/'.

@@ -2,7 +2,8 @@
 
 > Name: **Roundhouse** (module `github.com/drk1rd/roundhouse`, image `ghcr.io/drk1rd/roundhouse`, CLI `roundhouse` / `rh`, env prefix `ROUNDHOUSE_`). A rail roundhouse is the hub where every engine comes home; its turntable sends engines out on any track.
 > Goal: a self-hostable orchestrator that any organization or person can run. Put in any number of provider keys, route any model name to any provider with fallbacks, give each application its own key, and track usage, cost and fallbacks per application.
-> Status: M0, M1 and M2 done. Next: M3 (keys in the database, limits, budgets).
+> Status: M0-M3 done; Roundhouse can now replace an existing OpenAI-compatible gateway. Next: M4 (dashboard).
+> M3 notes: rate limits are per node (in memory, behind a Limiter interface for Redis later). Budgets are counted in memory and reconciled from the hourly rollups every minute (taking the larger value). Per-request override headers (X-Gateway-Route / X-Gateway-No-Fallback) are not built yet.
 > M2 notes: schema migrations use a small embedded migrator instead of goose, and queries are hand-written with pgx instead of sqlc. Both cut dependencies; either can be adopted later. Rollups are updated in the same transaction as each batch insert, not by a background job.
 
 ## 1. Goals

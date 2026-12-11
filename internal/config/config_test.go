@@ -161,3 +161,17 @@ func TestDaysDurationAndUsageDefaults(t *testing.T) {
 		t.Fatal("openrouter.ai should sync pricing by default")
 	}
 }
+
+func TestKeysOnlyInDatabase(t *testing.T) {
+	e := env(map[string]string{"OR_KEY_1": "a", "OR_KEY_2": "b"})
+	noKeys := strings.Split(base, "virtual_keys:")[0]
+	// A database alone isn't enough: someone must be able to create keys.
+	_, err := Parse([]byte(noKeys+"database: { url: postgres://u:p@db/rh }\n"), e)
+	if err == nil || !strings.Contains(err.Error(), "admin_token") {
+		t.Fatalf("want admin_token error, got %v", err)
+	}
+	cfg := strings.Replace(noKeys, "server:\n", "server:\n  admin_token: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n", 1)
+	if _, err := Parse([]byte(cfg+"database: { url: postgres://u:p@db/rh }\n"), e); err != nil {
+		t.Fatalf("keys managed via API should be allowed: %v", err)
+	}
+}

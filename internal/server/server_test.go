@@ -81,7 +81,7 @@ func setupWith(t *testing.T, models, extra string) *env {
 
 // setupFull optionally adds a Postgres usage store (skipped without
 // ROUNDHOUSE_TEST_DATABASE_URL).
-func setupFull(t *testing.T, models, extra string, withDB bool) *env {
+func setupFull(t *testing.T, models, extra string, withDB bool, moreKeys ...string) *env {
 	t.Helper()
 	if extra == "" {
 		extra = "reliability: { retry_backoff: 1ms }"
@@ -112,6 +112,7 @@ virtual_keys:
   - name: limited
     key_sha256: ` + lhash + `
     models: [ "openrouter/*" ]
+` + strings.Join(moreKeys, "\n") + `
 `
 	cfg, err := config.Parse([]byte(yaml), func(string) (string, bool) { return "", false })
 	if err != nil {
@@ -135,6 +136,11 @@ virtual_keys:
 	srv, err := New(cfg, log, opts)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if srv.dbKeys != nil {
+		if err := srv.dbKeys.Load(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	gw := httptest.NewServer(srv.Handler())
 	t.Cleanup(gw.Close)

@@ -14,14 +14,15 @@ import (
 
 // Error types, matching OpenAI's where one exists.
 const (
-	TypeInvalidRequest = "invalid_request_error"
-	TypeAuthentication = "authentication_error"
-	TypePermission     = "permission_error"
-	TypeNotFound       = "not_found_error"
-	TypeRateLimit      = "rate_limit_error"
-	TypeUpstream       = "upstream_error"
-	TypeTimeout        = "timeout_error"
-	TypeServer         = "server_error"
+	TypeInvalidRequest    = "invalid_request_error"
+	TypeAuthentication    = "authentication_error"
+	TypePermission        = "permission_error"
+	TypeNotFound          = "not_found_error"
+	TypeRateLimit         = "rate_limit_error"
+	TypeInsufficientQuota = "insufficient_quota" // OpenAI's type for spent quota
+	TypeUpstream          = "upstream_error"
+	TypeTimeout           = "timeout_error"
+	TypeServer            = "server_error"
 )
 
 // Error is an API error with its HTTP status.

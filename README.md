@@ -9,11 +9,11 @@ and route any model name to any provider, with automatic failover.
 > In a railway roundhouse, every engine comes home to one central building,
 > and its turntable sends each one out on whichever track it needs.
 
-> **Status: early development (milestone M2).** Routing strategies,
+> **Status: early development (milestone M3).** Routing strategies,
 > streaming, failover across keys, models and providers, circuit breakers,
-> per-application keys, usage history in Postgres, cost tracking and
-> Prometheus metrics all work. Budgets, rate limits and the dashboard are
-> next. See [the plan](docs/PLAN.md).
+> usage history in Postgres, cost tracking, Prometheus metrics,
+> per-application keys managed through an API, rate limits and budgets all
+> work. A web dashboard is next. See [the plan](docs/PLAN.md).
 
 ## Why
 
@@ -145,6 +145,53 @@ chunk is passed on only if the client asked for it.
 
 Each request also has an attempt budget (`retry.max_attempts`).
 
+## Keys, limits and budgets
+
+Each application gets its own **virtual key** (`rh-live_...`). A key can be
+limited to certain models, carry tags (e.g. `team=payments`) that are
+attached to all its usage, and have:
+
+| Limit | What happens when it is reached |
+|---|---|
+| `rpm`, `tpm` (requests / tokens per minute) | `429 rate_limit_error` with `Retry-After`. Responses carry `x-ratelimit-*` headers. |
+| `daily_budget_usd`, `monthly_budget_usd` (UTC) | `budget_mode: hard` (default): `429 insufficient_quota` until the period resets. `soft`: allowed, with an `X-Gateway-Budget-Warning` header. |
+
+Refused requests are recorded too, so you can see which applications hit
+their limits.
+
+Keys live in the config file, or in the database where they are managed
+through the admin API without a restart:
+
+```bash
+# Create (the secret is returned once)
+curl -X POST -H "Authorization: Bearer $ADMIN" localhost:8080/admin/api/keys \
+  -d '{"name":"billing-service","models":["smart"],"tags":{"team":"payments"},"rpm":600,"daily_budget_usd":50}'
+# List every key with today's and this month's spend
+curl -H "Authorization: Bearer $ADMIN" localhost:8080/admin/api/keys
+# Change limits
+curl -X PATCH -H "Authorization: Bearer $ADMIN" localhost:8080/admin/api/keys/billing-service -d '{"rpm":1200}'
+# Rotate; the old secret keeps working for 24h
+curl -X POST -H "Authorization: Bearer $ADMIN" localhost:8080/admin/api/keys/billing-service/rotate -d '{"grace_period":"24h"}'
+# Revoke
+curl -X DELETE -H "Authorization: Bearer $ADMIN" localhost:8080/admin/api/keys/billing-service
+```
+
+Limits and budgets are checked in memory, so they add no database round
+trip. Budgets are seeded from usage history at startup and reconciled every
+minute. Rate limits are per node for now; a Redis backend for several nodes
+is planned.
+
+## Moving services onto Roundhouse
+
+Services that already call an OpenAI-compatible API only change their base
+URL and key:
+
+1. Add the model names they use today as aliases under `models`, so nothing
+   in the services has to change.
+2. Give each service its own virtual key. Usage is then split by service
+   from day one.
+3. Move one low-risk service first and compare, then the rest.
+
 ## Usage history and cost
 
 Set `database.url` and every request is stored in Postgres with:
@@ -190,6 +237,7 @@ curl -H "Authorization: Bearer $ADMIN" "localhost:8080/admin/api/requests?fallba
 | `POST /v1/chat/completions` | Streaming and non-streaming; unknown fields pass through untouched |
 | `GET /v1/models` | The model names this key may use |
 | `GET /healthz`, `GET /readyz` | Liveness and readiness (readiness turns off while draining) |
+| `GET/POST /admin/api/keys`, `GET/PATCH/DELETE /admin/api/keys/{name}`, `POST /admin/api/keys/{name}/rotate` | Manage virtual keys (see above) |
 | `GET /admin/api/providers` | Every key's state (healthy/cooling/dead), in-flight count and last error, plus every target's circuit state and latency |
 | `GET /admin/api/usage` | Totals: requests, errors, fallbacks, tokens, cost, average latency and TTFT. `group_by` any of `key,model,provider,upstream_model,hour,day`; filter with `key`, `model`, `provider`, `from`, `to` |
 | `GET /admin/api/usage/tags?tag=team` | Totals per tag value (add `group_by=key` to split by application) |
