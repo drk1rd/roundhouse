@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roundhouse: open-source, self-hosted LLM gateway written in Go</title>
-<meta name="claude:search" content="The website of Roundhouse, an open-source self-hosted LLM gateway written in Go, with a table comparing it with LiteLLM, Bifrost, Portkey and Kong, and a FAQ. A drawn railway turntable that visitors can play with: closing a provider's track sends the next request down another one, with a live log of the attempts. Below are the failover rules, the three ways an application connects, what the gateway records, a gallery of console screenshots, measured overhead, install commands for the v0.2.0 release and links to the documentation.">
+<meta name="claude:search" content="The website of Roundhouse, an open-source self-hosted LLM gateway written in Go, with a table comparing it with LiteLLM, Bifrost, Portkey and Kong, and a FAQ. A drawn railway turntable that visitors can play with: closing a provider's track sends the next request down another one, with a live log of the attempts. Below are the failover rules, the three ways an application connects, what the gateway records, a gallery of console screenshots, measured overhead, install commands for the v0.2.1 release and links to the documentation.">
 <meta name="description" content="Roundhouse is an open-source, self-hosted LLM gateway and AI gateway written in Go. One OpenAI- and Anthropic-compatible endpoint for every provider, with failover, hedged requests, per-application keys and budgets, an MCP gateway, guardrails, single sign-on and cost tracking. Free, Apache-2.0.">
 <link rel="canonical" href="https://roundhouse.drk1rd.com/">
 <meta property="og:title" content="Roundhouse: the open-source LLM gateway with failover that holds">
@@ -29,7 +29,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Roundhouse","alternateName":"Roundhouse LLM gateway","description":"Roundhouse is an open-source, self-hosted LLM gateway and AI gateway written in Go. One OpenAI- and Anthropic-compatible endpoint for every provider, with failover, hedged requests, per-application keys and budgets, an MCP gateway, guardrails, single sign-on and cost tracking. Free, Apache-2.0.","url":"https://roundhouse.drk1rd.com/","applicationCategory":"DeveloperApplication","applicationSubCategory":"LLM gateway","operatingSystem":"Linux, macOS, Windows, Docker, Kubernetes","softwareVersion":"0.2.0","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/drk1rd/roundhouse/releases","codeRepository":"https://github.com/drk1rd/roundhouse","programmingLanguage":"Go","image":"https://roundhouse.drk1rd.com/assets/overview.jpg","featureList":["OpenAI- and Anthropic-compatible endpoint for every provider","Failover across keys, models and providers","Hedged requests and retry budgets","Adaptive, latency and cost routing","Per-application keys, limits and budgets","Teams, customers and tiers","MCP gateway","Guardrails: moderation, PII, LLM judge, webhooks","Single sign-on with roles and an audit log","Semantic cache","Prompt templates and canaries","Shadow traffic and feedback","Spend forecasts and alerts","Helm chart"]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Roundhouse","alternateName":"Roundhouse LLM gateway","description":"Roundhouse is an open-source, self-hosted LLM gateway and AI gateway written in Go. One OpenAI- and Anthropic-compatible endpoint for every provider, with failover, hedged requests, per-application keys and budgets, an MCP gateway, guardrails, single sign-on and cost tracking. Free, Apache-2.0.","url":"https://roundhouse.drk1rd.com/","applicationCategory":"DeveloperApplication","applicationSubCategory":"LLM gateway","operatingSystem":"Linux, macOS, Windows, Docker, Kubernetes","softwareVersion":"0.2.1","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/drk1rd/roundhouse/releases","codeRepository":"https://github.com/drk1rd/roundhouse","programmingLanguage":"Go","image":"https://roundhouse.drk1rd.com/assets/overview.jpg","featureList":["OpenAI- and Anthropic-compatible endpoint for every provider","Failover across keys, models and providers","Hedged requests and retry budgets","Adaptive, latency and cost routing","Per-application keys, limits and budgets","Teams, customers and tiers","MCP gateway","Guardrails: moderation, PII, LLM judge, webhooks","Single sign-on with roles and an audit log","Semantic cache","Prompt templates and canaries","Shadow traffic and feedback","Spend forecasts and alerts","Helm chart"]}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is Roundhouse?","acceptedAnswer":{"@type":"Answer","text":"Roundhouse is a self-hosted LLM gateway: your applications call one OpenAI- or Anthropic-compatible endpoint, and Roundhouse holds the provider keys, sends each request to a provider that is working, enforces each application's limits and budgets, and records what every application used and spent."}},{"@type":"Question","name":"Is Roundhouse free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Roundhouse is open source under the Apache-2.0 license, and every feature is in it: single sign-on, roles, the audit log, guardrails, the MCP gateway, teams and budgets. There is no paid tier."}},{"@type":"Question","name":"How is Roundhouse different from LiteLLM, Bifrost or Portkey?","acceptedAnswer":{"@type":"Answer","text":"Roundhouse is a single signed Go binary on Postgres. Its failover handles each kind of error differently (rate-limited keys rest, rejected keys are parked and probed, prompts too long for a model go to a larger one), it can hedge slow requests and cap retries with a budget, and features others sell separately, such as SSO, roles and the audit log, are free."}},{"@type":"Question","name":"Does Roundhouse work with Claude Code and the OpenAI SDKs?","acceptedAnswer":{"@type":"Answer","text":"Yes. Point the OpenAI SDKs at https://your-gateway/v1 with an application key, and Claude Code at the gateway with ANTHROPIC_BASE_URL. Any provider can answer either format."}},{"@type":"Question","name":"Which providers does Roundhouse support?","acceptedAnswer":{"@type":"Answer","text":"OpenAI, Anthropic, Azure OpenAI, Amazon Bedrock, Google Vertex AI and Gemini, OpenRouter, Mistral, Cohere, Groq, Together, Fireworks, DeepSeek, xAI, Cerebras, Perplexity, Hugging Face, and self-hosted vLLM, Ollama and LM Studio: anything with an OpenAI-compatible API."}},{"@type":"Question","name":"How much latency does Roundhouse add?","acceptedAnswer":{"@type":"Answer","text":"About 0.26 ms at the median for a normal request and 0.67 ms for a stream, measured with a reproducible benchmark that anyone can run against any gateway."}},{"@type":"Question","name":"Does Roundhouse need a database?","acceptedAnswer":{"@type":"Answer","text":"Postgres is needed for usage history, the console's runtime settings and most team features. Without it, Roundhouse still routes, fails over and enforces limits from its config file. Redis is optional, for sharing limits between several instances."}}]}</script>
 <script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
@@ -210,7 +210,7 @@ footer div{display:flex;gap:20px;flex-wrap:wrap}
   <a class="mark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25.5" cy="16" r="3.6" fill="#e8251a"/></svg>Roundhouse</a>
   <nav><a href="#failover">Failover</a><a href="#features">Features</a><a href="#compare">Compare</a><a href="#console">Console</a><a href="#run">Run it</a><a href="#docs">Docs</a><a href="https://github.com/drk1rd/roundhouse">GitHub</a></nav>
   <span class="spacer"></span>
-  <span class="tools"><a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.0">v0.2.0</a>
+  <span class="tools"><a class="rel" href="https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1">v0.2.1</a>
   <button class="theme" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button></span>
 </header>
 </div>
@@ -219,7 +219,7 @@ footer div{display:flex;gap:20px;flex-wrap:wrap}
   <h1>Every LLM call your applications make, through one gateway.</h1>
   <div>
     <p class="lead">Roundhouse is a self-hosted gateway written in Go. Your applications call one OpenAI- or Anthropic-compatible endpoint. Roundhouse holds the provider keys, sends each request down a track that is working, and records what every application used and spent.</p>
-    <div class="acts"><a class="btn solid" href="#run">Install v0.2.0</a><a class="btn" href="https://github.com/drk1rd/roundhouse">Source on GitHub</a></div>
+    <div class="acts"><a class="btn solid" href="#run">Install v0.2.1</a><a class="btn" href="https://github.com/drk1rd/roundhouse">Source on GitHub</a></div>
   </div>
 </section>
 
@@ -406,15 +406,15 @@ X-Gateway-Attempts: 3
 cp roundhouse.example.yaml deploy/roundhouse.yaml
 cp deploy/.env.example deploy/.env   <span class="c"># set the token and key</span>
 docker compose -f deploy/docker-compose.yml up -d</pre>
-          <pre role="tabpanel">curl -sL https://github.com/drk1rd/roundhouse/releases/download/v0.2.0/roundhouse_0.2.0_linux_amd64.tar.gz | tar xz
+          <pre role="tabpanel">curl -sL https://github.com/drk1rd/roundhouse/releases/download/v0.2.1/roundhouse_0.2.1_linux_amd64.tar.gz | tar xz
 ./roundhouse check -config roundhouse.yaml
 ./roundhouse serve -config roundhouse.yaml</pre>
           <pre role="tabpanel">docker run -d -p 8080:8080 \
   -v $PWD/roundhouse.yaml:/etc/roundhouse/roundhouse.yaml:ro \
   -e DATABASE_URL -e ROUNDHOUSE_ADMIN_TOKEN -e ROUNDHOUSE_SECRET_KEY \
-  ghcr.io/drk1rd/roundhouse:v0.2.0</pre>
+  ghcr.io/drk1rd/roundhouse:v0.2.1</pre>
           <pre role="tabpanel"><span class="c"># the API only; build web/ first to include the console</span>
-go install github.com/drk1rd/roundhouse/cmd/roundhouse@v0.2.0
+go install github.com/drk1rd/roundhouse/cmd/roundhouse@v0.2.1
 roundhouse serve -config roundhouse.yaml</pre>
         </div>
       </div>
@@ -458,7 +458,7 @@ claude</pre>
   --certificate-identity-regexp 'https://github.com/drk1rd/roundhouse/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum --ignore-missing -c checksums.txt</pre>
-          <pre role="tabpanel">cosign verify ghcr.io/drk1rd/roundhouse:v0.2.0 \
+          <pre role="tabpanel">cosign verify ghcr.io/drk1rd/roundhouse:v0.2.1 \
   --certificate-identity-regexp 'https://github.com/drk1rd/roundhouse/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com</pre>
         </div>

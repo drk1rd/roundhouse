@@ -128,24 +128,24 @@ run [the same benchmark](docs/benchmarks.md#comparing-gateways) against each.
 
 ## Install
 
-The current release is [v0.2.0](https://github.com/drk1rd/roundhouse/releases/tag/v0.2.0).
+The current release is [v0.2.1](https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1).
 
 | | |
 |---|---|
-| Container image | `ghcr.io/drk1rd/roundhouse:v0.2.0` (linux/amd64, linux/arm64), signed with cosign |
-| Binaries | Linux, macOS and Windows archives on the [release page](https://github.com/drk1rd/roundhouse/releases/tag/v0.2.0), with SBOMs and a signed `checksums.txt` |
-| From source | `go install github.com/drk1rd/roundhouse/cmd/roundhouse@v0.2.0` (API only; build `web/` first to include the console) |
+| Container image | `ghcr.io/drk1rd/roundhouse:v0.2.1` (linux/amd64, linux/arm64), signed with cosign |
+| Binaries | Linux, macOS and Windows archives on the [release page](https://github.com/drk1rd/roundhouse/releases/tag/v0.2.1), with SBOMs and a signed `checksums.txt` |
+| From source | `go install github.com/drk1rd/roundhouse/cmd/roundhouse@v0.2.1` (API only; build `web/` first to include the console) |
 
 ```bash
 # Binary (Linux, x86-64)
-curl -sL https://github.com/drk1rd/roundhouse/releases/download/v0.2.0/roundhouse_0.2.0_linux_amd64.tar.gz | tar xz
+curl -sL https://github.com/drk1rd/roundhouse/releases/download/v0.2.1/roundhouse_0.2.1_linux_amd64.tar.gz | tar xz
 ./roundhouse check -config roundhouse.yaml && ./roundhouse serve -config roundhouse.yaml
 
 # Container
 docker run -d -p 8080:8080 \
   -v $PWD/roundhouse.yaml:/etc/roundhouse/roundhouse.yaml:ro \
   -e DATABASE_URL -e ROUNDHOUSE_ADMIN_TOKEN -e ROUNDHOUSE_SECRET_KEY \
-  ghcr.io/drk1rd/roundhouse:v0.2.0
+  ghcr.io/drk1rd/roundhouse:v0.2.1
 ```
 
 With the console managing providers, models and applications, this

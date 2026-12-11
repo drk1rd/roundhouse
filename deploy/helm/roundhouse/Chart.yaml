@@ -2,8 +2,8 @@ apiVersion: v2
 name: roundhouse
 description: A self-hosted LLM gateway with failover, per-application keys and budgets, an MCP gateway and usage history.
 type: application
-version: 0.2.0
-appVersion: "v0.2.0"
+version: 0.2.1
+appVersion: "v0.2.1"
 home: https://roundhouse.drk1rd.com
 sources:
   - https://github.com/drk1rd/roundhouse

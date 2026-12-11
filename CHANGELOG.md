@@ -4,6 +4,11 @@ All notable changes to Roundhouse. Versions follow
 [Semantic Versioning](https://semver.org); before 1.0, minor versions may
 change the configuration format or the admin API.
 
+## v0.2.1 (2026-12-11)
+
+- New mark: a ring with the engine on it in signal red, in the console,
+  on the site, and as favicon, app icons and link-preview card
+
 ## v0.2.0 (2026-12-11)
 
 ### Reliability
