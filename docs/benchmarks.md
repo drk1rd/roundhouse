@@ -58,3 +58,38 @@ collected from the stream):
   so these numbers do not change.
 
 Run the benchmark on your own hardware before sizing a deployment.
+
+## Reproducing the numbers
+
+- On your machine: `go run ./test/bench -c 32 -d 10s`, with `-stream` for
+  streams, `-latency 200ms` to give the upstream a provider-like delay, and
+  `-json` for machine-readable output.
+- On a standard GitHub runner: run the **Benchmark** workflow from the
+  repository's Actions tab. It prints the same tables in the run summary,
+  so anyone can check the published figures on hardware they did not
+  choose.
+
+## Comparing gateways
+
+The same harness measures any OpenAI-compatible gateway under identical
+conditions: the same instant upstream, the same load, the same machine.
+
+```bash
+# 1. The fixed upstream, for the gateways to call
+go run ./test/bench -serve-upstream 127.0.0.1:9999
+
+# 2. Configure the gateway under test with an OpenAI-compatible provider at
+#    http://127.0.0.1:9999 (path /v1/chat/completions or /chat/completions),
+#    and a model name, say "bench", that maps to the upstream model "m".
+
+# 3. Measure it
+go run ./test/bench -upstream http://127.0.0.1:9999 \
+  -target http://127.0.0.1:4000 -key "$GATEWAY_KEY" -model bench -name "Other gateway" -c 32 -d 20s
+```
+
+Run each gateway with request logging and its database writes in their
+default production settings, and report the machine, the concurrency and
+the duration with the results. Numbers that vendors publish for their own
+gateways are measured with different harnesses and machines, so compare
+only results measured this way.
+

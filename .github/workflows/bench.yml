@@ -1,0 +1,43 @@
+name: Benchmark
+
+# Run by hand from the Actions tab: measures the latency Roundhouse adds on a
+# standard GitHub runner, so anyone can reproduce the published numbers.
+on:
+  workflow_dispatch:
+    inputs:
+      concurrency:
+        description: Concurrent clients
+        default: "32"
+      duration:
+        description: Duration of each run
+        default: 20s
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: benchmark
+        env:
+          CONC: ${{ inputs.concurrency }}
+          DUR: ${{ inputs.duration }}
+        run: |
+          go build -o bench ./test/bench
+          {
+            echo "## Non-streaming"; echo
+            ./bench -c "$CONC" -d "$DUR"
+            echo; echo "## Streaming"; echo
+            ./bench -c "$CONC" -d "$DUR" -stream
+            echo; echo "## With 200 ms of provider latency"; echo
+            ./bench -c "$CONC" -d "$DUR" -latency 200ms
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          ./bench -c "$CONC" -d "$DUR" -json > results.json
+          cat results.json

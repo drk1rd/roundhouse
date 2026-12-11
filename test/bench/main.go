@@ -1,14 +1,22 @@
-// Command bench measures how much latency Roundhouse adds. It starts a
-// fixed-response upstream and an in-process gateway, drives both with the
-// same concurrent load, and reports latency percentiles for each and the
-// difference (the gateway's overhead).
+// Command bench measures how much latency an LLM gateway adds. It starts a
+// fixed-response upstream, drives it directly and through the gateway with
+// the same concurrent load, and reports latency percentiles for each and
+// the difference (the gateway's overhead).
 //
-//	go run ./test/bench -c 32 -d 10s
+//	go run ./test/bench -c 32 -d 10s                 # Roundhouse, in process
+//	go run ./test/bench -serve-upstream :9999        # only the upstream, for other gateways
+//	go run ./test/bench -upstream http://127.0.0.1:9999 \
+//	    -target http://127.0.0.1:4000 -key sk-... -model bench -name LiteLLM
+//
+// Any OpenAI-compatible gateway can be measured the same way: point it at
+// the -serve-upstream address, with a model that maps to the upstream model
+// "m", and pass its base URL as -target.
 package main
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -33,9 +41,25 @@ func main() {
 	conc := flag.Int("c", 32, "concurrent clients")
 	dur := flag.Duration("d", 10*time.Second, "duration of each run")
 	stream := flag.Bool("stream", false, "benchmark streaming requests")
+	serveUp := flag.String("serve-upstream", "", "only run the fixed upstream on this address (for other gateways)")
+	upURL := flag.String("upstream", "", "an upstream started with -serve-upstream (default: start one in process)")
+	target := flag.String("target", "", "base URL of a gateway to measure instead of an in-process Roundhouse")
+	targetKey := flag.String("key", "", "API key for -target")
+	model := flag.String("model", "bench", "model name to request from the gateway")
+	name := flag.String("name", "Roundhouse", "gateway name for the report")
+	flag.DurationVar(&upstreamDelay, "latency", 0, "delay the upstream adds before answering (simulates a provider)")
+	asJSON := flag.Bool("json", false, "print the results as JSON")
 	flag.Parse()
 
-	up := listen(http.HandlerFunc(upstream))
+	if *serveUp != "" {
+		fmt.Fprintf(os.Stderr, "fixed upstream on %s (POST /chat/completions or /v1/chat/completions, model m)\n", *serveUp)
+		srv := &http.Server{Addr: *serveUp, Handler: http.HandlerFunc(upstream), ReadHeaderTimeout: 5 * time.Second}
+		fail(srv.ListenAndServe())
+	}
+	up := strings.TrimPrefix(strings.TrimSuffix(*upURL, "/"), "http://")
+	if up == "" {
+		up = listen(http.HandlerFunc(upstream))
+	}
 	key, hash, _ := auth.Generate()
 	cfg, err := config.Parse([]byte(fmt.Sprintf(`
 usage: { log_requests: false }
@@ -48,16 +72,20 @@ virtual_keys: [ { name: bench, key_sha256: %s } ]
 	if err != nil {
 		fail(err)
 	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv, err := server.New(cfg, log, server.Options{})
-	if err != nil {
-		fail(err)
+	gwURL := strings.TrimSuffix(*target, "/")
+	auth := "Bearer " + *targetKey
+	if gwURL == "" {
+		log := slog.New(slog.NewTextHandler(io.Discard, nil))
+		srv, err := server.New(cfg, log, server.Options{})
+		if err != nil {
+			fail(err)
+		}
+		gwURL, auth = "http://"+listen(srv.Handler()), "Bearer "+key
 	}
-	gw := listen(srv.Handler())
 
-	body := `{"model":"bench","messages":[{"role":"user","content":"Say hello."}]}`
+	body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"Say hello."}]}`, *model)
 	if *stream {
-		body = `{"model":"bench","stream":true,"messages":[{"role":"user","content":"Say hello."}]}`
+		body = fmt.Sprintf(`{"model":%q,"stream":true,"messages":[{"role":"user","content":"Say hello."}]}`, *model)
 	}
 	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: *conc * 2, MaxIdleConns: *conc * 4}}
 
@@ -67,20 +95,48 @@ virtual_keys: [ { name: bench, key_sha256: %s } ]
 		return load(client, url, auth, body, *conc, *dur)
 	}
 	direct := run("http://"+up+"/chat/completions", "Bearer k")
-	via := run("http://"+gw+"/v1/chat/completions", "Bearer "+key)
+	via := run(gwURL+"/v1/chat/completions", auth)
 
-	fmt.Printf("Roundhouse overhead benchmark\n\n")
-	fmt.Printf("- %s, %d CPUs, %s\n- %d concurrent clients, %s per run, stream=%v, request logging off\n\n",
-		runtime.GOOS+"/"+runtime.GOARCH, runtime.NumCPU(), runtime.Version(), *conc, *dur, *stream)
+	if *asJSON {
+		out := map[string]any{
+			"gateway": *name, "os": runtime.GOOS + "/" + runtime.GOARCH, "cpus": runtime.NumCPU(), "go": runtime.Version(),
+			"concurrency": *conc, "seconds": dur.Seconds(), "stream": *stream, "upstream_latency_ms": upstreamDelay.Milliseconds(),
+			"direct": direct.summary(), "gateway_result": via.summary(),
+			"added_us": map[string]int64{
+				"p50": (via.p(50) - direct.p(50)).Microseconds(), "p90": (via.p(90) - direct.p(90)).Microseconds(),
+				"p99": (via.p(99) - direct.p(99)).Microseconds(),
+			},
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(out)
+		return
+	}
+	fmt.Printf("%s overhead benchmark\n\n", *name)
+	fmt.Printf("- %s, %d CPUs, %s\n- %d concurrent clients, %s per run, stream=%v, upstream latency %s\n\n",
+		runtime.GOOS+"/"+runtime.GOARCH, runtime.NumCPU(), runtime.Version(), *conc, *dur, *stream, upstreamDelay)
 	fmt.Printf("| | Requests/s | p50 | p90 | p99 | Errors |\n|---|---:|---:|---:|---:|---:|\n")
 	direct.row("Direct to upstream")
-	via.row("Through Roundhouse")
-	fmt.Printf("| **Added by Roundhouse** | | **%s** | **%s** | **%s** | |\n",
+	via.row("Through " + *name)
+	fmt.Printf("| **Added by %s** | | **%s** | **%s** | **%s** | |\n", *name,
 		fmtD(via.p(50)-direct.p(50)), fmtD(via.p(90)-direct.p(90)), fmtD(via.p(99)-direct.p(99)))
+}
+
+// upstreamDelay simulates a provider's response time.
+var upstreamDelay time.Duration
+
+func (r result) summary() map[string]any {
+	return map[string]any{
+		"requests_per_second": float64(len(r.lat)) / r.dur.Seconds(), "errors": r.errors,
+		"p50_us": r.p(50).Microseconds(), "p90_us": r.p(90).Microseconds(), "p99_us": r.p(99).Microseconds(),
+	}
 }
 
 func upstream(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(r.Body)
+	if upstreamDelay > 0 {
+		time.Sleep(upstreamDelay)
+	}
 	if bytes.Contains(b, []byte(`"stream":true`)) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, word := range []string{"Hello", " from", " the", " benchmark", "."} {
